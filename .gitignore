@@ -27,4 +27,4 @@ $RECYCLE.BIN/
 
 # Keep .vscode/ tracked if you want to share editor settings with contributors;
 # otherwise uncomment the line below.
-# .vscode/
+.vscode/

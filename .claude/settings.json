@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python.exe:*)",
+      "Bash(./.venv/Scripts/python.exe:*)",
+      "Bash(.venv\\Scripts\\python.exe:*)",
+      "Bash(.\\.venv\\Scripts\\python.exe:*)"
+    ],
+    "ask": [
+      "Bash(python:*)",
+      "Bash(python3:*)",
+      "Bash(py:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Bash(pip:*)",
+      "Bash(pip3:*)",
+      "Bash(pytest:*)",
+      "Bash(ruff:*)"
+    ]
+  }
+}

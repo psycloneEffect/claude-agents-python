@@ -3,6 +3,7 @@ name: librarian
 description: 外部ライブラリの選定、API仕様の調査、バージョン互換性の確認を担当。新しい依存を追加する前や、ライブラリの正しい使い方が不明なときに使う。コードは一切書かない
 tools: Read, Grep, Glob, WebSearch, WebFetch
 model: sonnet
+effort: medium
 memory: project
 color: cyan
 ---

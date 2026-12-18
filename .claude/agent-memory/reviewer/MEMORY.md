@@ -1,0 +1,2 @@
+- [exe ビルド (flet + PyInstaller)](project_exe_build_flet_pyinstaller.md) — flet クライアント非同梱、必須オプション、editable install の挙動
+- [Docker CI の方針と再発指摘](project_docker_ci_conventions.md) — Docker Desktop 不使用、compose run の再ビルド、cache 権限など

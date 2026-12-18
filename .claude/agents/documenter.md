@@ -2,7 +2,9 @@
 name: documenter
 description: docstring、README、CHANGELOG などドキュメントの作成・更新を担当。実装のロジックは変更しない。機能が固まった後に使う
 tools: Read, Write, Edit, Grep, Glob, Bash
+skills: [doc-gen, readme-update, changelog-writer, api-doc]
 model: sonnet
+effort: low
 color: orange
 ---
 

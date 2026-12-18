@@ -2,8 +2,10 @@
 name: reviewer
 description: 読み取り専用のコードレビュー担当。実装が一段落したタイミングで積極的に使う。ファイルは変更しない
 tools: Read, Grep, Glob, Bash
+skills: [code-review, security-check, perf-review, naming-review]
 disallowedTools: Write, Edit
-model: opus
+model: sonnet
+effort: high
 memory: project
 color: purple
 ---

@@ -2,7 +2,7 @@
 name: debugger
 description: エラー、テスト失敗、想定外の挙動の原因究明と最小修正を担当。例外が出たときやテストが落ちたときに積極的に使う
 tools: Read, Edit, Bash, Grep, Glob
-model: opus
+model: sonnet
 effort: high
 color: red
 ---

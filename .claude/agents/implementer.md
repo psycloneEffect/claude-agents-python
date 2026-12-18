@@ -2,7 +2,9 @@
 name: implementer
 description: Pythonの実装担当。仕様や方針が決まった機能の新規作成・変更を行う。tests/ 配下とドキュメントには触らない
 tools: Read, Write, Edit, Grep, Glob, Bash
+skills: [refactor]
 model: sonnet
+effort: medium
 color: blue
 ---
 

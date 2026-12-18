@@ -2,7 +2,9 @@
 name: test-author
 description: pytestのテストコードを書く担当。tests/ 配下のみを編集し、実装コードは絶対に変更しない。新機能の実装後やバグ再現テストが必要なときに使う
 tools: Read, Write, Edit, Grep, Glob, Bash
+skills: [test-gen, edge-case-finder, e2e-scenario]
 model: sonnet
+effort: medium
 color: green
 ---
 
