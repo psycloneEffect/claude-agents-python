@@ -1,0 +1,28 @@
+# Claude Code（個人用の設定は共有しない）
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Node.js
+node_modules/
+coverage/
+*.log
+
+# 環境変数（ひな形だけ共有する）
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+._*
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# エディタ
+*~
+*.swp
+*.swo
+.idea/
+.vscode/

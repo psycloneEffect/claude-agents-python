@@ -1,0 +1,15 @@
+{
+  "name": "claude-agents-js",
+  "version": "1.0.0",
+  "description": "JavaScript / TypeScript 個人開発向けの Claude Code サブエージェントとスキル",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "audit:skills": "node .claude/skills/dev-skills/scripts/skill-registry.mjs audit"
+  }
+}
