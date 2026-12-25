@@ -1,9 +1,6 @@
 # This repository holds Markdown only — there is nothing to build or install.
 # Everything below is incidental cruft from operating systems and editors.
 
-# GitHub
-.github/
-
 # Notes the agents take while working in this repository
 .claude/agent-memory/
 
