@@ -1,6 +1,9 @@
 # This repository holds Markdown only — there is nothing to build or install.
 # Everything below is incidental cruft from operating systems and editors.
 
+# GitHub
+.github/
+
 # macOS
 .DS_Store
 .AppleDouble
