@@ -41,7 +41,7 @@ Analyze the entire source code below and generate technical documentation suitab
 """
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             system_instruction="You are an expert software architect. Write accurate, clear, and well-structured technical documentation in English based strictly on the provided code.",

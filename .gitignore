@@ -4,6 +4,9 @@
 # GitHub
 .github/
 
+# Notes the agents take while working in this repository
+.claude/agent-memory/
+
 # macOS
 .DS_Store
 .AppleDouble
