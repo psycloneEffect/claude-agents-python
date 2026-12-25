@@ -3,7 +3,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
-# APIキーは環境変数 GEMINI_API_KEY から自動読み込みされます
+# The API key is read automatically from the GEMINI_API_KEY environment variable
 client = genai.Client()
 
 def collect_source_code(target_dirs=("src", "app"), extensions=(".py", ".ts", ".js")):
