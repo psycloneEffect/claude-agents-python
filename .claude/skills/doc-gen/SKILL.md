@@ -1,28 +1,28 @@
 ---
 name: doc-gen
-description: JSDoc / TSDoc / docstring を生成する。「ドキュメントコメントを書いて」「docstring 追加」「/doc-gen」で使用。
+description: Generates JSDoc / TSDoc / docstrings. Use for "write doc comments", "add docstrings" or "/doc-gen".
 metadata:
   version: "1.0.0"
 ---
 
 # doc-gen
 
-## 概要
-ドキュメントコメントのない関数・クラスを検出し、シグネチャから docstring / JSDoc / TSDoc の骨組みを生成する。説明文（何をするか、なぜ必要か）は Claude が実装を読んで書く。形式の統一はスクリプト、内容の正確さは Claude が担う。
+## Overview
+Finds functions and classes without doc comments and generates docstring / JSDoc / TSDoc skeletons from their signatures. Claude reads the implementation and writes the descriptions (what it does, why it's needed). The script keeps the format consistent; Claude is responsible for accuracy.
 
-## 使うタイミング
-- 公開 API のドキュメント整備、ドキュメント未記載の関数の一括補完
-- `/doc-gen <パス> [--style google|numpy]`
+## When to use
+- Documenting a public API, filling in undocumented functions in bulk
+- `/doc-gen <path> [--style google|numpy]`
 
-## 手順
-1. プロジェクトの既存スタイルを確認する（Google / NumPy / Sphinx、JSDoc / TSDoc）。既存スタイルが最優先。
-2. 下記スクリプトを `scripts/doc_gen.py` として実行し、未記載箇所と骨組みを得る（Python / JS / TS）。
-3. Claude が各骨組みの `TODO` を埋める。
-   - 1 行目: 何をするか（動詞で始める、実装の言い換えにしない）
-   - 引数の単位・許容範囲、戻り値の意味、送出する例外、副作用
-4. ファイルへ挿入し、差分をユーザーに提示する。既存のコメントは上書きしない。
+## Steps
+1. Check the project's existing style (Google / NumPy / Sphinx, JSDoc / TSDoc). The existing style always wins.
+2. Run the script below as `scripts/doc_gen.py` to get undocumented code and skeletons (Python / JS / TS).
+3. Claude fills in the `TODO`s in each skeleton.
+   - First line: what it does (start with a verb; don't just restate the code)
+   - Units and allowed ranges of arguments, the meaning of return values, exceptions raised, side effects
+4. Insert them into the files and show the diff to the user. Don't overwrite existing comments.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class DocTarget {+name +params +returns +raises +line +indent}
@@ -36,12 +36,12 @@ classDiagram
     DocGenerator --> TargetExtractor
     DocGenerator --> DocStyle
 ```
-- 抽出（言語依存）と整形（スタイル依存）を別階層にし、言語 × スタイルの組み合わせ爆発を防ぐ（**Bridge 的分離**）。
+- Extraction (language-dependent) and formatting (style-dependent) are separate hierarchies, which avoids an explosion of language × style combinations (**Bridge-style separation**).
 
-## 実装（補助スクリプト: scripts/doc_gen.py）
+## Implementation (helper script: scripts/doc_gen.py)
 ```python
 #!/usr/bin/env python3
-"""doc-gen 補助スクリプト: ドキュメントコメント未記載の関数を検出し骨組みを生成する。"""
+"""doc-gen helper script: finds functions without doc comments and generates skeletons."""
 
 from __future__ import annotations
 
@@ -54,13 +54,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 __version__ = "1.0.0"
-FENCE = "`" * 3  # Markdown のコードフェンス（本ファイルのフェンスを壊さないよう文字列で生成）
+FENCE = "`" * 3  # Markdown code fence (built as a string so that it doesn't break this file's own fences)
 
 
 @dataclass(frozen=True)
 class DocTarget:
     name: str
-    params: tuple[tuple[str, str | None], ...]  # (名前, 型)
+    params: tuple[tuple[str, str | None], ...]  # (name, type)
     returns: str | None
     raises: tuple[str, ...]
     line: int
@@ -149,7 +149,7 @@ class DocStyle(ABC):
 class GoogleDocstring(DocStyle):
     def format(self, t: DocTarget) -> str:
         i = t.indent
-        body = [f'{i}"""TODO: {t.name} の目的を 1 行で。']
+        body = [f'{i}"""TODO: the purpose of {t.name} in one line.']
         if t.params:
             body += ["", f"{i}Args:"] + [
                 f"{i}    {n}{f' ({ty})' if ty else ''}: TODO" for n, ty in t.params
@@ -157,14 +157,14 @@ class GoogleDocstring(DocStyle):
         if t.returns and t.returns != "None":
             body += ["", f"{i}Returns:", f"{i}    {t.returns}: TODO"]
         if t.raises:
-            body += ["", f"{i}Raises:"] + [f"{i}    {r}: TODO 送出条件" for r in t.raises]
+            body += ["", f"{i}Raises:"] + [f"{i}    {r}: TODO when it is raised" for r in t.raises]
         return "\n".join(body + [f'{i}"""'])
 
 
 class NumpyDocstring(DocStyle):
     def format(self, t: DocTarget) -> str:
         i = t.indent
-        body = [f'{i}"""TODO: {t.name} の目的を 1 行で。']
+        body = [f'{i}"""TODO: the purpose of {t.name} in one line.']
         if t.params:
             body += ["", f"{i}Parameters", f"{i}----------"]
             for n, ty in t.params:
@@ -179,7 +179,7 @@ class NumpyDocstring(DocStyle):
 class JsDocStyle(DocStyle):
     def format(self, t: DocTarget) -> str:
         i = t.indent
-        body = [f"{i}/**", f"{i} * TODO: {t.name} の目的を 1 行で。"]
+        body = [f"{i}/**", f"{i} * TODO: the purpose of {t.name} in one line."]
         body += [f"{i} * @param {{{ty or '*'}}} {n} TODO" for n, ty in t.params]
         if t.returns and t.returns != "void":
             body.append(f"{i} * @returns {{{t.returns}}} TODO")
@@ -236,19 +236,19 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-- 挿入後のファイル差分（unified diff）
-- 末尾に「追記した関数 n 件 / 仕様不明で要確認の項目」
+## Output format
+- The file diff after insertion (unified diff)
+- Followed by "n functions documented / items needing confirmation because the spec is unclear"
 
-## 制約・注意
-- JS/TS は `function` 宣言のみ抽出（アロー関数・クラスメソッドは Claude が目視で補完）。正確さが必要なら TypeScript Compiler API ベースのツールを検討。
-- 実装と矛盾する説明を書かない。不明点は推測せず `TODO(要確認)` として残す。
+## Constraints and notes
+- For JS/TS, only `function` declarations are extracted (Claude covers arrow functions and class methods by reading). If you need accuracy, consider a tool based on the TypeScript Compiler API.
+- Don't write descriptions that contradict the implementation. Leave anything unclear as `TODO(confirm)` instead of guessing.
 
-## バージョン管理（SemVer）
-- MAJOR: デフォルトスタイルの変更、出力形式の非互換変更
-- MINOR: スタイル・言語の追加
-- PATCH: 抽出・整形の不具合修正
+## Versioning (SemVer)
+- MAJOR: changes to the default style; incompatible changes to the output format
+- MINOR: new styles or languages
+- PATCH: fixes to extraction or formatting
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

@@ -1,26 +1,26 @@
 ---
 name: naming-review
-description: 命名規則（camelCase / snake_case / PascalCase / UPPER_SNAKE）の統一をチェックする。「命名チェック」「/naming-review」で使用。
+description: Checks that naming conventions (camelCase / snake_case / PascalCase / UPPER_SNAKE) are applied consistently. Use for "check the naming" or "/naming-review".
 metadata:
   version: "1.0.0"
 ---
 
 # naming-review
 
-## 概要
-言語ごとの命名規則に対して、関数・変数・クラス・定数の名前が規約に沿っているかを検査する。規約違反の機械判定はスクリプト、名前の「意味の妥当性」（`data`, `tmp`, `flag` のような曖昧名）は Claude が判断する。
+## Overview
+Checks whether the names of functions, variables, classes and constants follow each language's conventions. A script detects convention violations mechanically; Claude judges whether names make sense (vague names such as `data`, `tmp` or `flag`).
 
-## 使うタイミング
-- 命名の揺れが気になるとき、新メンバーのコードレビュー
-- `/naming-review [パス]`
+## When to use
+- When naming feels inconsistent, or when reviewing code from a new team member
+- `/naming-review [path]`
 
-## 手順
-1. プロジェクト固有の規約（`naming.md` や Lint 設定）があれば読み、ポリシーを上書きする。
-2. 下記スクリプトを `scripts/naming_review.py` として実行する（Python / JS / TS）。
-3. Claude が追加で確認する: 曖昧名、略語の揺れ（`usr`/`user`）、真偽値の接頭辞（`is`/`has`）、単数・複数の不一致。
-4. リネーム案は影響範囲（参照箇所数）とともに提示する。公開 API のリネームは破壊的変更である旨を明記。
+## Steps
+1. If the project has its own conventions (`naming.md` or lint settings), read them and override the policy.
+2. Run the script below as `scripts/naming_review.py` (Python / JS / TS).
+3. Claude also checks for vague names, inconsistent abbreviations (`usr`/`user`), boolean prefixes (`is`/`has`), and singular / plural mismatches.
+4. Present rename suggestions with their impact (number of references). State that renaming a public API is a breaking change.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class NamingConvention {<<abstract>> +matches(name) bool +convert(name) str}
@@ -35,14 +35,14 @@ classDiagram
     NamingChecker --> NamingPolicy
     NamingChecker --> SymbolExtractor
 ```
-- **Strategy**: 規約（`NamingConvention`）と抽出方法（`SymbolExtractor`）を独立に差し替え可能。
-- `NamingPolicy` が「シンボル種別 → 規約」の対応を保持し、言語やチーム規約の違いを吸収する。
-- 規約クラスは `convert()` で修正案も生成する。
+- **Strategy**: conventions (`NamingConvention`) and extraction (`SymbolExtractor`) can be swapped independently.
+- `NamingPolicy` holds the mapping from symbol kind to convention and absorbs differences between languages and team conventions.
+- Convention classes also generate suggested fixes with `convert()`.
 
-## 実装（補助スクリプト: scripts/naming_review.py）
+## Implementation (helper script: scripts/naming_review.py)
 ```python
 #!/usr/bin/env python3
-"""naming-review 補助スクリプト: 命名規則違反を検出し修正案を出す。"""
+"""naming-review helper script: detects naming convention violations and suggests fixes."""
 
 from __future__ import annotations
 
@@ -59,10 +59,10 @@ __version__ = "1.0.0"
 
 
 class Kind(Enum):
-    FUNCTION = "関数"
-    VARIABLE = "変数"
-    CLASS = "クラス"
-    CONSTANT = "定数"
+    FUNCTION = "function"
+    VARIABLE = "variable"
+    CLASS = "class"
+    CONSTANT = "constant"
 
 
 @dataclass(frozen=True)
@@ -160,7 +160,7 @@ class PythonExtractor(SymbolExtractor):
                 symbols.append(Symbol(node.name, Kind.FUNCTION, node.lineno))
             elif isinstance(node, ast.ClassDef):
                 symbols.append(Symbol(node.name, Kind.CLASS, node.lineno))
-        for node in tree.body:  # モジュール直下の全大文字は定数とみなす
+        for node in tree.body:  # All-uppercase names at module level count as constants
             if isinstance(node, ast.Assign):
                 for t in node.targets:
                     if isinstance(t, ast.Name):
@@ -236,9 +236,9 @@ def main() -> int:
     )
     violations = [v for f in files for v in NamingChecker().check(f)]
     if not violations:
-        print("命名規則違反は検出されませんでした。")
+        print("No naming convention violations were found.")
         return 0
-    print("| 場所 | 種別 | 名前 | 期待規約 | 修正案 |\n|---|---|---|---|---|")
+    print("| Location | Kind | Name | Expected convention | Suggested fix |\n|---|---|---|---|---|")
     for v in violations:
         print(
             f"| {v.path}:{v.symbol.line} | {v.symbol.kind.value} | `{v.symbol.name}` | {v.expected} | `{v.suggestion}` |"
@@ -250,24 +250,24 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## 命名レビュー
-### 規約違反
-| 場所 | 種別 | 名前 | 期待規約 | 修正案 | 参照箇所数 |
-### 意味的な改善提案
-| 名前 | 問題 | 提案 |
+## Naming review
+### Convention violations
+| Location | Kind | Name | Expected convention | Suggested fix | References |
+### Suggestions for clearer names
+| Name | Problem | Suggestion |
 ```
 
-## 制約・注意
-- JS/TS は正規表現抽出のため、分割代入・デコレータ・型エイリアスなどは対象外。厳密さが必要なら ESLint の `@typescript-eslint/naming-convention` を併用する。
-- 外部ライブラリ由来の名前（API レスポンスのキー等）は違反扱いしない。
+## Constraints and notes
+- JS/TS symbols are extracted with regular expressions, so destructuring, decorators, type aliases and so on aren't covered. If you need rigor, also use ESLint's `@typescript-eslint/naming-convention`.
+- Names that come from external libraries (such as keys in API responses) don't count as violations.
 
-## バージョン管理（SemVer）
-- MAJOR: デフォルト規約の変更、出力フォーマットの非互換変更
-- MINOR: 対応言語・シンボル種別の追加
-- PATCH: 抽出・判定の誤り修正
+## Versioning (SemVer)
+- MAJOR: changes to the default conventions; incompatible changes to the output format
+- MINOR: new languages or symbol kinds
+- PATCH: fixes to extraction or judgment errors
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

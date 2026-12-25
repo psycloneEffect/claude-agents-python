@@ -1,53 +1,53 @@
-# プロジェクト規約
+# Project conventions
 
 <!--
-このファイルはプロジェクトルートに CLAUDE.md として置きます。
-Explore と Plan の組み込みサブエージェント以外、すべてのカスタムサブエージェントに
-読み込まれます。全エージェントに共通で守らせたいことは、各エージェント定義に
-重複して書くのではなく、ここに一元化してください。
+Put this file at the project root as CLAUDE.md.
+It is loaded into every custom subagent (all except the built-in Explore and
+Plan subagents). Keep anything all agents must follow here, instead of
+repeating it in each agent definition.
 -->
 
-## 環境
+## Environment
 
-- Python: 3.12以上
-- パッケージ管理: uv（`uv sync` / `uv add`）
-- 仮想環境: `.venv`（コマンドは `uv run <cmd>` で実行する）
+- Python: 3.12 or later
+- Package manager: uv (`uv sync` / `uv add`)
+- Virtual environment: `.venv` (run commands with `uv run <cmd>`)
 
-## ツールチェイン
+## Toolchain
 
-| 用途 | コマンド |
+| Purpose | Command |
 | --- | --- |
-| リンタ・フォーマッタ | `uv run ruff check --fix . && uv run ruff format .` |
-| 型チェック | `uv run mypy .` |
-| テスト | `uv run pytest -q` |
-| カバレッジ | `uv run pytest --cov=src --cov-report=term-missing` |
+| Linter and formatter | `uv run ruff check --fix . && uv run ruff format .` |
+| Type check | `uv run mypy .` |
+| Tests | `uv run pytest -q` |
+| Coverage | `uv run pytest --cov=src --cov-report=term-missing` |
 
-コードを変更したら、リンタと型チェックを通してから報告すること。
+After changing code, get the linter and the type check passing before you report.
 
-## ディレクトリ構成
+## Directory layout
 
 ```
-src/<package>/   実装
-tests/           テスト（src と対称な構成）
-docs/            ドキュメント
+src/<package>/   Implementation
+tests/           Tests (mirroring the structure of src)
+docs/            Documentation
 ```
 
-## コーディング規約
+## Coding conventions
 
-- 公開APIには型ヒントとdocstring（Googleスタイル）を必須とする
-- `Any` は理由をコメントで書ける場合のみ使う
-- パス操作は `pathlib.Path`
-- 例外は具体的な型を使う。`except Exception:` で握りつぶさない
-- ログは `print` ではなく `logging` を使う
-- 行長は88文字（ruffのデフォルト）
+- Public APIs must have type hints and docstrings (Google style)
+- Use `Any` only when you can explain why in a comment
+- Use `pathlib.Path` for paths
+- Use specific exception types. Don't swallow errors with `except Exception:`
+- Use `logging` for logs, not `print`
+- Line length is 88 characters (the ruff default)
 
-## 禁止事項
+## Prohibited
 
-- 資格情報、APIキー、トークンをコードに直書きしない
-- `.env` や認証情報ファイルをコミットしない
-- テストを通すためにテスト側を弱めない
+- Don't hard-code credentials, API keys or tokens
+- Don't commit `.env` files or credential files
+- Don't weaken tests to make them pass
 
-## 依頼していない変更をしない
+## Don't make changes nobody asked for
 
-依頼された範囲外のリファクタリング、フォーマット変更、依存追加は行わないこと。
-必要だと判断した場合は、実行せずに提案として報告する。
+Don't refactor, reformat or add dependencies outside the requested scope.
+If you think one is needed, propose it in your report instead of doing it.

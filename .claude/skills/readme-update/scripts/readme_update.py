@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""readme-update 補助スクリプト: 変更ファイルから README の更新が必要なセクションを特定する。"""
+"""readme-update helper script: works out which README sections need updating from the changed files."""
 
 from __future__ import annotations
 
@@ -74,31 +74,31 @@ class DependencyImpact(ImpactRule):
         ".tool-versions",
     )
     keywords = ("install", "インストール", "requirement", "必要", "setup", "セットアップ", "前提")
-    reason = "依存関係・ランタイムバージョンの変更"
+    reason = "Dependencies or runtime version changed"
 
 
 class EnvImpact(ImpactRule):
     patterns = (".env.example", ".env.sample", "*.env.example", "config/*.yml", "settings.py")
     keywords = ("config", "設定", "environment", "環境変数")
-    reason = "設定項目・環境変数の変更"
+    reason = "Settings or environment variables changed"
 
 
 class CliImpact(ImpactRule):
     patterns = ("*cli*", "*/commands/*", "bin/*", "*__main__.py")
     keywords = ("usage", "使い方", "cli", "command", "コマンド")
-    reason = "CLI・コマンドの変更"
+    reason = "CLI or commands changed"
 
 
 class ScriptImpact(ImpactRule):
     patterns = ("Makefile", "justfile", "Taskfile.yml", "scripts/*")
     keywords = ("development", "開発", "script", "test", "テスト", "build", "ビルド")
-    reason = "開発用スクリプトの変更"
+    reason = "Development scripts changed"
 
 
 class DockerImpact(ImpactRule):
     patterns = ("Dockerfile", "docker-compose*.yml", "compose*.yaml", "compose*.yml")
     keywords = ("docker", "コンテナ", "deploy", "デプロイ", "起動")
-    reason = "コンテナ構成の変更"
+    reason = "Container setup changed"
 
 
 @dataclass(frozen=True)
@@ -142,19 +142,19 @@ def main() -> int:
     try:
         items = planner.plan(args.base)
     except subprocess.CalledProcessError as exc:
-        print(f"git の実行に失敗: {exc.stderr.strip()}", file=sys.stderr)
+        print(f"Failed to run git: {exc.stderr.strip()}", file=sys.stderr)
         return 2
     if not items:
         print(
-            "README に影響しそうな変更は検出されませんでした（コード本体の機能追加は Claude が別途判断）。"
+            "No changes likely to affect the README were found (Claude judges new features in the code separately)."
         )
         return 0
-    print("| 影響 | 変更ファイル | README の該当セクション |\n|---|---|---|")
+    print("| Impact | Changed files | README section |\n|---|---|---|")
     for it in items:
         sec = (
-            f"{it.section.title}（L{it.section.line}）"
+            f"{it.section.title} (L{it.section.line})"
             if it.section
-            else "**該当なし → 追加を検討**"
+            else "**None → consider adding one**"
         )
         print(f"| {it.reason} | {', '.join(it.files)} | {sec} |")
     return 0

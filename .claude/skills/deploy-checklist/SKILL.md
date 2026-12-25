@@ -1,31 +1,31 @@
 ---
 name: deploy-checklist
-description: 本番デプロイ前の確認項目をチェックリスト形式で提示する。チームの過去の障害事例を反映する。「デプロイ前チェック」「/deploy-checklist」で使用。
+description: Presents the checks to make before a production deployment as a checklist that reflects the team's past incidents. Use for "pre-deployment check" or "/deploy-checklist".
 metadata:
   version: "1.0.0"
 ---
 
 # deploy-checklist
 
-## 概要
-共通の確認項目に、リポジトリの構成（DB マイグレーション、コンテナ、環境変数、フィーチャーフラグ等）から自動で項目を追加し、さらに **チームの過去の障害事例（`incidents.md`）** を反映したデプロイ前チェックリストを生成する。網羅的な汎用リストより、自チームの経験が詰まった項目を優先する。
+## Overview
+Generates a pre-deployment checklist: common items, plus items added automatically from the repository layout (DB migrations, containers, environment variables, feature flags, etc.), plus **the team's past incidents (`incidents.md`)**. Items drawn from the team's own experience take priority over an exhaustive generic list.
 
-## 使うタイミング
-- 本番リリース前、リリース判定会議の準備
+## When to use
+- Before a production release, or when preparing for a release decision meeting
 - `/deploy-checklist [--base main]`
 
-## 手順
-1. スキルフォルダの `incidents.md` を読む（なければ作成を提案）。書式:
+## Steps
+1. Read `incidents.md` in the skill folder (suggest creating it if it doesn't exist). Format:
    ```markdown
-   - [migration] 大規模テーブルへの ALTER でロック待ちが発生 → 事前に行数とロック方式を確認する
-   - [env] 本番の環境変数追加漏れで起動失敗 → 新規キーが本番に登録済みか確認する
+   - [migration] ALTER on a large table caused lock waits → check the row count and lock mode beforehand
+   - [env] Startup failed because a production environment variable was missing → check that new keys are registered in production
    ```
-2. 下記スクリプトを `scripts/deploy_checklist.py` として実行し、チェックリストを生成する。
-3. Claude が今回の差分（`git diff <base>`）を読み、変更内容固有のリスク項目を追加する。
-4. 各項目に担当者・確認結果を記入できる形で提示する。**Claude 自身はデプロイを実行しない。**
-5. デプロイ後に新たな障害があれば `incidents.md` への追記を提案する（スキルを育てる）。
+2. Run the script below as `scripts/deploy_checklist.py` to generate the checklist.
+3. Claude reads the current diff (`git diff <base>`) and adds risks specific to the changes.
+4. Present the list so that an owner and a result can be filled in for each item. **Claude itself never deploys.**
+5. If a new incident happens after the deployment, suggest adding it to `incidents.md` (this is how the skill improves).
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class ChecklistItem {+text +phase +source}
@@ -39,13 +39,13 @@ classDiagram
     ChecklistComposer o-- ItemProvider
     ChecklistComposer --> MarkdownChecklistRenderer
 ```
-- **Composite 的な合成**: 複数の `ItemProvider` の出力を `ChecklistComposer` がフェーズ順に統合し、重複を除く。
-- `IncidentHistoryProvider` はサポートファイルを読む Provider。過去事例のタグとリポジトリの特徴が一致するものだけ採用する。
+- **Composite-style composition**: `ChecklistComposer` merges the output of several `ItemProvider`s in phase order and removes duplicates.
+- `IncidentHistoryProvider` is a provider that reads a supporting file. It uses only past incidents whose tags match the repository's characteristics.
 
-## 実装（補助スクリプト: scripts/deploy_checklist.py）
+## Implementation (helper script: scripts/deploy_checklist.py)
 ```python
 #!/usr/bin/env python3
-"""deploy-checklist 補助スクリプト: リポジトリ構成と過去障害からデプロイ前チェックリストを生成する。"""
+"""deploy-checklist helper script: builds a pre-deployment checklist from the repository layout and past incidents."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ class Phase(IntEnum):
 
     @property
     def label(self) -> str:
-        return {1: "デプロイ前", 2: "デプロイ中", 3: "デプロイ後"}[self.value]
+        return {1: "Before deployment", 2: "During deployment", 3: "After deployment"}[self.value]
 
 
 @dataclass(frozen=True)
@@ -125,68 +125,68 @@ class ItemProvider(ABC):
 
 
 class BaselineProvider(ItemProvider):
-    name = "共通"
+    name = "Common"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         return (
             self._items(
                 Phase.BEFORE,
-                "CI（テスト・Lint・ビルド）が対象コミットで成功している",
-                "リリース対象の差分とチケットが一致している（意図しない変更が混入していない）",
-                "ロールバック手順と判断基準（誰が・何を見て判断するか）が決まっている",
-                "デプロイ時間帯と関係者への周知が済んでいる",
+                "CI (tests, lint, build) has passed on the target commit",
+                "The diff being released matches the tickets (no unintended changes included)",
+                "The rollback procedure and decision criteria (who decides, based on what) are settled",
+                "The deployment window is set and the people involved have been informed",
             )
-            + self._items(Phase.DURING, "エラーレート・レイテンシのダッシュボードを監視している")
+            + self._items(Phase.DURING, "Watching the error rate and latency dashboards")
             + self._items(
                 Phase.AFTER,
-                "主要導線のスモークテストを実施した",
-                "エラーログに新規の例外が出ていない（目安: デプロイ後 15〜30 分）",
+                "Ran smoke tests on the main user flows",
+                "No new exceptions in the error logs (guideline: 15 to 30 minutes after deployment)",
             )
         )
 
 
 class MigrationProvider(ItemProvider):
-    name = "DB マイグレーション"
+    name = "DB migrations"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         if not facts.has_migrations:
             return []
         return self._items(
             Phase.BEFORE,
-            "マイグレーションが旧バージョンのアプリと互換（expand → contract の順序）",
-            "大規模テーブルへの変更はロック方式と所要時間を本番相当データで確認済み",
-            "ダウンマイグレーション、またはロールフォワード方針が決まっている",
-            "本番 DB のバックアップ / スナップショット取得を確認した",
+            "The migration is compatible with the old version of the app (expand → contract order)",
+            "For changes to large tables, locking behavior and duration were checked on production-like data",
+            "A down migration or a roll-forward plan is settled",
+            "Confirmed that a backup / snapshot of the production DB was taken",
         )
 
 
 class ContainerProvider(ItemProvider):
-    name = "コンテナ"
+    name = "Containers"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         if not facts.has_container:
             return []
         return self._items(
             Phase.BEFORE,
-            "デプロイするイメージのタグ / ダイジェストが CI 成果物と一致している",
-            "リソース上限（CPU/メモリ）とヘルスチェック設定を確認した",
-        ) + self._items(Phase.DURING, "ローリング更新中に新旧 Pod/コンテナが混在しても問題ない")
+            "The tag / digest of the image to deploy matches the CI artifact",
+            "Checked resource limits (CPU / memory) and health check settings",
+        ) + self._items(Phase.DURING, "Old and new pods / containers can coexist during the rolling update")
 
 
 class EnvProvider(ItemProvider):
-    name = "環境変数"
+    name = "Environment variables"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         if not facts.has_env_example:
             return []
         return self._items(
             Phase.BEFORE,
-            "`.env.example` の新規キーが本番の設定（Secret 等）に登録済み（env-check で確認）",
+            "New keys in `.env.example` are registered in the production settings (secrets, etc.) (check with env-check)",
         )
 
 
 class IncidentHistoryProvider(ItemProvider):
-    name = "過去の障害事例"
+    name = "Past incidents"
     _LINE = re.compile(r"^\s*[-*]\s*\[(?P<tag>[\w-]+)\]\s*(?P<text>.+)$")
 
     def __init__(self, path: Path) -> None:
@@ -218,17 +218,17 @@ class ChecklistComposer:
                 if item.text not in seen:
                     seen.add(item.text)
                     out.append(item)
-        return sorted(out, key=lambda i: i.phase)  # 安定ソートで Provider 順を維持
+        return sorted(out, key=lambda i: i.phase)  # The stable sort keeps the provider order
 
 
 class MarkdownChecklistRenderer:
     def render(self, items: list[ChecklistItem]) -> str:
-        lines = ["# デプロイ前チェックリスト"]
+        lines = ["# Pre-deployment checklist"]
         for phase in Phase:
             group = [i for i in items if i.phase is phase]
             if group:
                 lines += ["", f"## {phase.label}"] + [
-                    f"- [ ] {i.text} _（{i.source}）_" for i in group
+                    f"- [ ] {i.text} _({i.source})_" for i in group
                 ]
         return "\n".join(lines)
 
@@ -259,26 +259,26 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-# デプロイ前チェックリスト（<リリース名>）
-## デプロイ前
-- [ ] 項目 _（出典）_
-## デプロイ中
-## デプロイ後
-## 今回の変更固有のリスク（Claude 追加分）
+# Pre-deployment checklist (<release name>)
+## Before deployment
+- [ ] Item _(source)_
+## During deployment
+## After deployment
+## Risks specific to this change (added by Claude)
 ```
 
-## 制約・注意
-- 汎用項目だけでは価値が低い。`incidents.md` の整備を強く推奨する。
-- `**/` を含む glob は大規模リポジトリで時間がかかる場合がある。
-- チェックリストの完了判定は人が行う。
+## Constraints and notes
+- Generic items alone have little value. Maintaining `incidents.md` is strongly recommended.
+- Globs containing `**/` can take a while in large repositories.
+- A person decides whether the checklist is complete.
 
-## バージョン管理（SemVer）
-- MAJOR: `incidents.md` 書式・出力形式の非互換変更
-- MINOR: Provider の追加
-- PATCH: 項目文言・検出パターンの修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the `incidents.md` format or the output format
+- MINOR: new providers
+- PATCH: fixes to item wording or detection patterns
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

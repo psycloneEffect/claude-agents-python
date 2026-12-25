@@ -1,28 +1,28 @@
 ---
 name: perf-review
-description: N+1 問題・不要なループ・非効率な DB クエリを指摘するパフォーマンスレビュー。「遅い原因を見て」「/perf-review」で使用。
+description: A performance review that points out N+1 queries, unnecessary loops and inefficient DB queries. Use for "find out why this is slow" or "/perf-review".
 metadata:
   version: "1.0.0"
 ---
 
 # perf-review
 
-## 概要
-N+1 問題、計算量の大きいループ、ループ内の文字列連結、非効率なクエリなど、典型的なパフォーマンス劣化パターンを指摘する。計測なしに断定せず、「疑い」と「計測方法」をセットで提示する。
+## Overview
+Points out typical performance problems such as N+1 queries, loops with high complexity, string concatenation inside loops and inefficient queries. It never asserts a problem without measurement; it presents a suspicion together with how to measure it.
 
-## 使うタイミング
-- レスポンス劣化の調査、データ量が増える機能のレビュー
-- `/perf-review [パス]`
+## When to use
+- Investigating slow responses, reviewing features whose data volume will grow
+- `/perf-review [path]`
 
-## 手順
-1. 下記スクリプトを `scripts/perf_review.py` として実行し、パターンを検出する（Python 対象。SQL 文字列は全言語）。
-2. Claude が各所見について以下を確認する。
-   - ループの反復回数が入力サイズに比例するか（定数回なら優先度を下げる）
-   - ORM の遅延読み込み設定（`select_related` / `prefetch_related` / `joinedload` / `include` 等）の有無
-3. 改善案には **期待される計算量の変化** と **検証方法**（プロファイラ、`EXPLAIN ANALYZE`、クエリログ件数）を付ける。
-4. 推測だけで大規模な書き換えを提案しない。計測が先。
+## Steps
+1. Run the script below as `scripts/perf_review.py` to detect patterns (for Python; SQL strings in any language).
+2. For each finding, Claude checks the following.
+   - Whether the loop's iteration count grows with the input size (lower the priority if it's a constant)
+   - Whether the ORM's loading is configured (`select_related` / `prefetch_related` / `joinedload` / `include`, etc.)
+3. Give each improvement **the expected change in complexity** and **how to verify it** (profiler, `EXPLAIN ANALYZE`, number of logged queries).
+4. Don't propose large rewrites on a guess. Measure first.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class PerfRule {<<abstract>> +check(ModuleContext) list~Issue~}
@@ -34,13 +34,13 @@ classDiagram
     PerfAnalyzer --> ModuleContext
     ModuleContext : +loops() 
 ```
-- `ModuleContext` がループノードの列挙など AST の共通処理を提供し、各ルールは判定ロジックだけを持つ（**単一責任**）。
-- `Issue` は計算量の目安 `complexity_hint` を持ち、レポートで改善効果を示せるようにする。
+- `ModuleContext` provides shared AST work such as listing loop nodes; each rule contains only its own logic (**single responsibility**).
+- `Issue` has a `complexity_hint`, so the report can show the effect of an improvement.
 
-## 実装（補助スクリプト: scripts/perf_review.py）
+## Implementation (helper script: scripts/perf_review.py)
 ```python
 #!/usr/bin/env python3
-"""perf-review 補助スクリプト: N+1・多重ループ・非効率パターンを検出する。"""
+"""perf-review helper script: detects N+1 queries, nested loops and inefficient patterns."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ class PerfRule(ABC):
 
 
 class QueryInLoopRule(PerfRule):
-    """ループ内での DB アクセス（N+1 の疑い）。"""
+    """Database access inside a loop (possible N+1)."""
 
     rule_id = "PR001"
     QUERY_ATTRS = {
@@ -130,8 +130,8 @@ class QueryInLoopRule(PerfRule):
                             self.rule_id,
                             ctx.path,
                             node.lineno,
-                            f"ループ内で `.{node.func.attr}()` を呼び出し（N+1 の疑い）",
-                            "O(n) 回のクエリ → 一括取得で O(1) 回",
+                            f"`.{node.func.attr}()` is called inside a loop (possible N+1)",
+                            "O(n) queries → O(1) with a bulk fetch",
                         )
                     )
         return issues
@@ -159,7 +159,7 @@ class NestedLoopRule(PerfRule):
                             self.rule_id,
                             ctx.path,
                             inner.lineno,
-                            "多重ループ。内側が検索目的なら dict/set で索引化",
+                            "Nested loops. If the inner one is a search, index it with a dict/set",
                             "O(n*m) → O(n+m)",
                         )
                     )
@@ -171,7 +171,7 @@ class StringConcatInLoopRule(PerfRule):
     rule_id = "PR003"
 
     def check(self, ctx: ModuleContext) -> list[Issue]:
-        issues, seen = [], set()  # 多重ループでは同じ文が複数のループから見えるため重複を除く
+        issues, seen = [], set()  # Nested loops see the same statement several times, so drop duplicates
         for loop in ctx.loops:
             for node in ast.walk(loop):
                 if (
@@ -187,8 +187,8 @@ class StringConcatInLoopRule(PerfRule):
                             self.rule_id,
                             ctx.path,
                             node.lineno,
-                            "ループ内の文字列 += 連結。list に溜めて ''.join()",
-                            "最悪 O(n^2) → O(n)",
+                            "String += inside a loop. Collect into a list and use ''.join()",
+                            "Worst case O(n^2) → O(n)",
                         )
                     )
         return issues
@@ -204,8 +204,8 @@ class SelectStarRule(PerfRule):
                 self.rule_id,
                 ctx.path,
                 no,
-                "SELECT * は不要列の転送とカバリングインデックス不使用を招く",
-                "転送量削減",
+                "SELECT * transfers unneeded columns and prevents covering indexes",
+                "Less data transferred",
             )
             for no, line in enumerate(ctx.text.splitlines(), 1)
             if self._RE.search(line)
@@ -248,9 +248,9 @@ def main() -> int:
     )
     issues = analyzer.analyze(paths)
     if not issues:
-        print("パターン検出による所見はありません。")
+        print("No findings from pattern detection.")
         return 0
-    print("| 場所 | ルール | 内容 | 計算量の目安 |\n|---|---|---|---|")
+    print("| Location | Rule | Details | Complexity |\n|---|---|---|---|")
     for i in issues:
         print(f"| {i.path}:{i.line} | {i.rule_id} | {i.message} | {i.complexity_hint} |")
     return 0
@@ -260,21 +260,21 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## パフォーマンスレビュー
-| 優先度 | 場所 | 問題 | 計算量の変化 | 改善案 | 検証方法 |
+## Performance review
+| Priority | Location | Problem | Change in complexity | Improvement | How to verify |
 ```
 
-## 制約・注意
-- `QueryInLoopRule` は変数名による推定のため、誤検知・見逃しがある。
-- 実データ量が不明な場合は優先度を「要計測」とし、断定しない。
+## Constraints and notes
+- `QueryInLoopRule` guesses from variable names, so expect false positives and misses.
+- If the real data volume is unknown, set the priority to "needs measurement" and don't draw conclusions.
 
-## バージョン管理（SemVer）
-- MAJOR: 出力フォーマット・CLI の非互換変更
-- MINOR: ルール追加・対応 ORM の追加
-- PATCH: 誤検知修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the output format or CLI
+- MINOR: new rules, support for more ORMs
+- PATCH: false-positive fixes
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

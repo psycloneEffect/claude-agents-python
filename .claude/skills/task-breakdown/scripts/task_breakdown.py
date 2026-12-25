@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""task-breakdown 補助スクリプト: 分解済みタスク（JSON）を検証し Issue 形式で出力する。"""
+"""task-breakdown helper script: validates a task breakdown (JSON) and prints it as issues."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ class TaskRule(ABC):
 class UniqueIdRule(TaskRule):
     def validate(self, root: Task) -> list[str]:
         dup = [i for i, n in Counter(t.id for t in root.walk()).items() if n > 1]
-        return [f"ID が重複: {', '.join(dup)}"] if dup else []
+        return [f"Duplicate IDs: {', '.join(dup)}"] if dup else []
 
 
 class LeafSizeRule(TaskRule):
@@ -74,21 +74,21 @@ class LeafSizeRule(TaskRule):
         errors = []
         for t in root.leaves():
             if t.estimate_h <= 0:
-                errors.append(f"{t.id}: 見積もりが未設定")
+                errors.append(f"{t.id}: no estimate is set")
             elif t.estimate_h > self.max_hours:
                 errors.append(
-                    f"{t.id}: 見積もり {t.estimate_h}h が上限 {self.max_hours}h を超過。さらに分解する"
+                    f"{t.id}: the estimate of {t.estimate_h}h exceeds the limit of {self.max_hours}h. Break it down further"
                 )
         return errors
 
 
 class AcceptanceCriteriaRule(TaskRule):
     def validate(self, root: Task) -> list[str]:
-        return [f"{t.id}: 完了条件（acceptance）がない" for t in root.leaves() if not t.acceptance]
+        return [f"{t.id}: no acceptance criteria (acceptance)" for t in root.leaves() if not t.acceptance]
 
 
 class DependencyRule(TaskRule):
-    """未知の依存先と循環依存を検出する。正常時は着手順を order に保持する。"""
+    """Detects unknown dependencies and dependency cycles. If all is well, keeps the working order in order."""
 
     def __init__(self) -> None:
         self.order: list[str] = []
@@ -96,7 +96,7 @@ class DependencyRule(TaskRule):
     def validate(self, root: Task) -> list[str]:
         leaves = {t.id: t for t in root.leaves()}
         errors = [
-            f"{t.id}: 依存先 {d} が存在しない（葉タスクのみ指定可）"
+            f"{t.id}: dependency {d} does not exist (only leaf tasks can be specified)"
             for t in leaves.values()
             for d in t.depends_on
             if d not in leaves
@@ -119,7 +119,7 @@ class DependencyRule(TaskRule):
                     queue.append(nxt)
         if len(order) != len(leaves):
             cyclic = sorted(set(leaves) - set(order))
-            return [f"循環依存: {', '.join(cyclic)}"]
+            return [f"Dependency cycle: {', '.join(cyclic)}"]
         self.order = order
         return []
 
@@ -138,12 +138,12 @@ class IssueRenderer(ABC):
 
     @staticmethod
     def body(task: Task, root: Task) -> str:
-        lines = [f"親タスク: {root.title}", "", "## 完了条件"] + [
+        lines = [f"Parent task: {root.title}", "", "## Acceptance criteria"] + [
             f"- [ ] {a}" for a in task.acceptance
         ]
         if task.depends_on:
-            lines += ["", "## 依存", *[f"- {d}" for d in task.depends_on]]
-        lines += ["", f"見積もり: {task.estimate_h:g}h"]
+            lines += ["", "## Dependencies", *[f"- {d}" for d in task.depends_on]]
+        lines += ["", f"Estimate: {task.estimate_h:g}h"]
         return "\n".join(lines)
 
 
@@ -153,9 +153,9 @@ class MarkdownIssueRenderer(IssueRenderer):
         out = [
             f"# {root.title}",
             "",
-            f"合計見積もり: {root.total_estimate():g}h / サブタスク {len(by_id)} 件",
+            f"Total estimate: {root.total_estimate():g}h / {len(by_id)} subtasks",
             "",
-            "## 着手順",
+            "## Working order",
             " → ".join(order),
         ]
         for n, tid in enumerate(order, 1):
@@ -166,11 +166,11 @@ class MarkdownIssueRenderer(IssueRenderer):
 
 
 class GhCliRenderer(IssueRenderer):
-    """`gh issue create` コマンドを出力する（実行はしない）。"""
+    """Prints `gh issue create` commands (doesn't run them)."""
 
     def render(self, root: Task, order: list[str]) -> str:
         by_id = {t.id: t for t in root.leaves()}
-        cmds = ["# 内容を確認してから実行してください", "set -euo pipefail"]
+        cmds = ["# Review the contents before running this", "set -euo pipefail"]
         for tid in order:
             t = by_id[tid]
             label_args = "".join(f" --label {shlex.quote(l)}" for l in t.labels)
@@ -183,7 +183,7 @@ class GhCliRenderer(IssueRenderer):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tasks", type=Path, help="分解済みタスクの JSON")
+    parser.add_argument("tasks", type=Path, help="JSON file with the task breakdown")
     parser.add_argument("--format", choices=["markdown", "gh"], default="markdown")
     parser.add_argument("--max-hours", type=float, default=8)
     parser.add_argument("--version", action="version", version=__version__)
@@ -191,14 +191,14 @@ def main() -> int:
     try:
         root = Task.from_dict(json.loads(args.tasks.read_text(encoding="utf-8")))
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        print(f"入力 JSON が不正です: {exc}", file=sys.stderr)
+        print(f"The input JSON is invalid: {exc}", file=sys.stderr)
         return 2
     dependency_rule = DependencyRule()
     errors = TaskValidator(
         [UniqueIdRule(), LeafSizeRule(args.max_hours), AcceptanceCriteriaRule(), dependency_rule]
     ).validate(root)
     if errors:
-        print("## 検証エラー（分解をやり直してください）", file=sys.stderr)
+        print("## Validation errors (redo the breakdown)", file=sys.stderr)
         print("\n".join(f"- {e}" for e in errors), file=sys.stderr)
         return 1
     renderer: IssueRenderer = GhCliRenderer() if args.format == "gh" else MarkdownIssueRenderer()

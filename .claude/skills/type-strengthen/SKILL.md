@@ -1,29 +1,29 @@
 ---
 name: type-strengthen
-description: TypeScript の型を強化する（any 排除・型ガード追加・strict 設定の確認）。「型を厳しくして」「any を消して」「/type-strengthen」で使用。
+description: Strengthens TypeScript types (removing any, adding type guards, checking strict settings). Use for "make the types stricter", "get rid of any" or "/type-strengthen".
 metadata:
   version: "1.0.0"
 ---
 
 # type-strengthen
 
-## 概要
-TypeScript コード中の `any`、`as any`、`@ts-ignore`、非 null アサーション（`!`）、戻り値型のない export 関数を検出し、`tsconfig.json` の strict 系オプションを監査する。置き換え先の型（`unknown` + 型ガード、ジェネリクス、判別可能なユニオン）は Claude が実装と利用箇所から設計する。
+## Overview
+Detects `any`, `as any`, `@ts-ignore`, non-null assertions (`!`) and exported functions without return types in TypeScript code, and audits the strict options in `tsconfig.json`. Claude designs the replacement types (`unknown` + type guards, generics, discriminated unions) from the implementation and where it is used.
 
-## 使うタイミング
-- 型安全性の底上げ、`strict` 有効化の準備、ランタイムエラーの予防
-- `/type-strengthen [パス]`
+## When to use
+- Raising the level of type safety, preparing to enable `strict`, preventing runtime errors
+- `/type-strengthen [path]`
 
-## 手順
-1. 下記スクリプトを `scripts/type_strengthen.py` として実行し、弱い型の箇所と tsconfig の監査結果を得る。
-2. Claude が各箇所の置き換え方針を決める。
-   - 外部入力（API レスポンス・JSON.parse）: `unknown` + 型ガード、またはスキーマ検証（Zod 等）
-   - 汎用関数: ジェネリクス
-   - 状態の分岐: 判別可能なユニオン + 網羅性チェック（`never`）
-3. 変更後に `tsc --noEmit` を実行し、新たな型エラーがないことを確認する（ユーザー環境で実行できない場合は依頼する）。
-4. strict 未有効のプロジェクトでは、一括有効化ではなくオプション単位の段階導入計画を提案する。
+## Steps
+1. Run the script below as `scripts/type_strengthen.py` to get the weak types and the tsconfig audit.
+2. Claude decides how to replace each one.
+   - External input (API responses, JSON.parse): `unknown` + a type guard, or schema validation (Zod, etc.)
+   - General-purpose functions: generics
+   - State branches: discriminated unions + an exhaustiveness check (`never`)
+3. After the change, run `tsc --noEmit` and confirm there are no new type errors (ask the user if it can't be run in their environment).
+4. For projects without strict, propose a plan that enables options one at a time instead of all at once.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class TsSource {+path +lines +code_lines()}
@@ -37,13 +37,13 @@ classDiagram
     TypeStrengthenAnalyzer o-- TypeRule
     TypeStrengthenAnalyzer --> TsConfigAuditor
 ```
-- `TsSource.code_lines()` がコメント・文字列リテラルを除去した行を提供し、各ルールの誤検知を共通処理で抑える。
-- tsconfig の監査は独立クラスに分離（ソース解析とは変更理由が異なるため）。
+- `TsSource.code_lines()` provides lines without comments and string literals, so false positives are reduced for every rule in one place.
+- The tsconfig audit is a separate class (it changes for different reasons than source analysis).
 
-## 実装（補助スクリプト: scripts/type_strengthen.py）
+## Implementation (helper script: scripts/type_strengthen.py)
 ```python
 #!/usr/bin/env python3
-"""type-strengthen 補助スクリプト: TypeScript の弱い型と tsconfig の strict 設定を監査する。"""
+"""type-strengthen helper script: audits weak types in TypeScript and the strict settings in tsconfig."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ class TsSource:
         self.lines = path.read_text(encoding="utf-8").splitlines()
 
     def code_lines(self) -> list[tuple[int, str, str]]:
-        """(行番号, 文字列とコメントを除去した行, 元の行) を返す。ブロックコメントも除去。"""
+        """Returns (line number, line without strings and comments, original line). Block comments are removed too."""
         out, in_block = [], False
         for no, raw in enumerate(self.lines, 1):
             line = raw
@@ -105,7 +105,7 @@ class TypeRule(ABC):
 
 class RegexTypeRule(TypeRule):
     pattern: re.Pattern[str]
-    use_comments: bool = False  # True ならコメントを残した元の行で判定
+    use_comments: bool = False  # If True, match against the original line, comments included
 
     def check(self, src: TsSource) -> list[Weakness]:
         if self.use_comments:
@@ -126,22 +126,22 @@ class ExplicitAnyRule(RegexTypeRule):
         "TS001",
         re.compile(r"(:\s*any\b|<any>|\bany\[\]|Array<any>|Record<[^,>]+,\s*any>)"),
     )
-    advice = "unknown + 型ガード、またはジェネリクスへ"
+    advice = "Use unknown + a type guard, or generics"
 
 
 class AnyAssertionRule(RegexTypeRule):
     rule_id, pattern = "TS002", re.compile(r"\bas\s+any\b|\bas\s+unknown\s+as\b")
-    advice = "型アサーションで検査を回避している。型ガード関数（x is T）を実装"
+    advice = "A type assertion bypasses checking. Implement a type guard (x is T)"
 
 
 class TsIgnoreRule(RegexTypeRule):
     rule_id, pattern, use_comments = "TS003", re.compile(r"@ts-(ignore|nocheck)"), True
-    advice = "@ts-expect-error + 理由コメントに変更し、根本の型を修正"
+    advice = "Change to @ts-expect-error + a comment with the reason, and fix the underlying type"
 
 
 class NonNullAssertionRule(RegexTypeRule):
     rule_id, pattern = "TS004", re.compile(r"[\w)\]]!(?=[.\[(;,)\s])(?!=)")
-    advice = "非 null アサーション。早期 return やオプショナルチェーンで絞り込み"
+    advice = "Non-null assertion. Narrow with an early return or optional chaining"
 
 
 class MissingReturnTypeRule(RegexTypeRule):
@@ -149,7 +149,7 @@ class MissingReturnTypeRule(RegexTypeRule):
     pattern = re.compile(
         r"^\s*export\s+(?:default\s+)?(?:async\s+)?function\s+\w*\s*(?:<[^>]*>)?\([^)]*\)\s*\{"
     )
-    advice = "export 関数に戻り値型を明示（公開 I/F の意図しない変化を防ぐ）"
+    advice = "Declare the return type of exported functions (prevents unintended changes to the public interface)"
 
 
 class TsConfigAuditor:
@@ -163,16 +163,16 @@ class TsConfigAuditor:
 
     def audit(self, path: Path) -> list[str]:
         if not path.exists():
-            return [f"{path} が見つかりません"]
+            return [f"{path} was not found"]
         text = re.sub(r"(?<![:\"])//.*$", "", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-        text = re.sub(r",(\s*[}\]])", r"\1", text)  # 末尾カンマ
+        text = re.sub(r",(\s*[}\]])", r"\1", text)  # Trailing commas
         try:
             options = json.loads(text).get("compilerOptions", {})
         except json.JSONDecodeError as exc:
-            return [f"tsconfig を解析できません（extends 先も含め手動確認）: {exc}"]
+            return [f"Cannot parse the tsconfig (check it by hand, including what it extends): {exc}"]
         return [
-            f"`{k}` が未設定または false（推奨: true）"
+            f"`{k}` is unset or false (recommended: true)"
             for k, v in self.REQUIRED.items()
             if options.get(k) is not v
         ]
@@ -216,13 +216,13 @@ def main() -> int:
         MissingReturnTypeRule(),
     ]
     weaknesses = TypeStrengthenAnalyzer(rules).analyze(args.target)
-    print("## tsconfig 監査")
-    print("\n".join(f"- {m}" for m in TsConfigAuditor().audit(args.tsconfig)) or "- 問題なし")
-    print("\n## 弱い型\n| 場所 | ルール | コード | 方針 |\n|---|---|---|---|")
+    print("## tsconfig audit")
+    print("\n".join(f"- {m}" for m in TsConfigAuditor().audit(args.tsconfig)) or "- No problems")
+    print("\n## Weak types\n| Location | Rule | Code | Approach |\n|---|---|---|---|")
     for w in weaknesses:
         snippet = w.snippet.replace("|", r"\|")
         print(f"| {w.path}:{w.line} | {w.rule_id} | `{snippet}` | {w.advice} |")
-    print(f"\n合計 {len(weaknesses)} 件", file=sys.stderr)
+    print(f"\nTotal: {len(weaknesses)}", file=sys.stderr)
     return 0
 
 
@@ -230,26 +230,26 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## 型強化レポート
-### tsconfig 監査
-### 弱い型（件数: ルール別）
-### 修正案
-| 場所 | Before | After | 影響範囲 |
-### strict 段階導入計画（未有効の場合）
+## Type strengthening report
+### tsconfig audit
+### Weak types (count per rule)
+### Suggested fixes
+| Location | Before | After | Impact |
+### Plan for enabling strict step by step (if not enabled)
 ```
 
-## 制約・注意
-- 正規表現ベースのため、ジェネリクスや複雑な構文で誤検知がありうる。正確な網羅には `@typescript-eslint/no-explicit-any` 等の Lint ルールを併用。
-- `tsconfig` の `extends` 先は解析しない。
-- `exactOptionalPropertyTypes` は既存コードへの影響が大きい。導入は最後に回すことを推奨。
+## Constraints and notes
+- It's based on regular expressions, so generics and complex syntax can cause false positives. For full coverage, also use lint rules such as `@typescript-eslint/no-explicit-any`.
+- The file that `tsconfig` `extends` isn't analyzed.
+- `exactOptionalPropertyTypes` has a large impact on existing code. Adopting it last is recommended.
 
-## バージョン管理（SemVer）
-- MAJOR: 推奨 tsconfig 設定の変更、出力形式の非互換変更
-- MINOR: ルール追加
-- PATCH: 誤検知修正
+## Versioning (SemVer)
+- MAJOR: changes to the recommended tsconfig settings, incompatible changes to the output format
+- MINOR: new rules
+- PATCH: false-positive fixes
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

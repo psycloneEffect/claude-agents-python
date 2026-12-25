@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""naming-review 補助スクリプト: 命名規則違反を検出し修正案を出す。"""
+"""naming-review helper script: detects naming convention violations and suggests fixes."""
 
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ __version__ = "1.0.0"
 
 
 class Kind(Enum):
-    FUNCTION = "関数"
-    VARIABLE = "変数"
-    CLASS = "クラス"
-    CONSTANT = "定数"
+    FUNCTION = "function"
+    VARIABLE = "variable"
+    CLASS = "class"
+    CONSTANT = "constant"
 
 
 @dataclass(frozen=True)
@@ -117,7 +117,7 @@ class PythonExtractor(SymbolExtractor):
                 symbols.append(Symbol(node.name, Kind.FUNCTION, node.lineno))
             elif isinstance(node, ast.ClassDef):
                 symbols.append(Symbol(node.name, Kind.CLASS, node.lineno))
-        for node in tree.body:  # モジュール直下の全大文字は定数とみなす
+        for node in tree.body:  # All-uppercase names at module level count as constants
             if isinstance(node, ast.Assign):
                 for t in node.targets:
                     if isinstance(t, ast.Name):
@@ -193,9 +193,9 @@ def main() -> int:
     )
     violations = [v for f in files for v in NamingChecker().check(f)]
     if not violations:
-        print("命名規則違反は検出されませんでした。")
+        print("No naming convention violations were found.")
         return 0
-    print("| 場所 | 種別 | 名前 | 期待規約 | 修正案 |\n|---|---|---|---|---|")
+    print("| Location | Kind | Name | Expected convention | Suggested fix |\n|---|---|---|---|---|")
     for v in violations:
         print(
             f"| {v.path}:{v.symbol.line} | {v.symbol.kind.value} | `{v.symbol.name}` | {v.expected} | `{v.suggestion}` |"

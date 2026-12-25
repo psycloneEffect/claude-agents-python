@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""doc-gen 補助スクリプト: ドキュメントコメント未記載の関数を検出し骨組みを生成する。"""
+"""doc-gen helper script: finds functions without doc comments and generates skeletons."""
 
 from __future__ import annotations
 
@@ -12,13 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 __version__ = "1.0.0"
-FENCE = "`" * 3  # Markdown のコードフェンス（本ファイルのフェンスを壊さないよう文字列で生成）
+FENCE = "`" * 3  # Markdown code fence (built as a string so that it doesn't break this file's own fences)
 
 
 @dataclass(frozen=True)
 class DocTarget:
     name: str
-    params: tuple[tuple[str, str | None], ...]  # (名前, 型)
+    params: tuple[tuple[str, str | None], ...]  # (name, type)
     returns: str | None
     raises: tuple[str, ...]
     line: int
@@ -107,7 +107,7 @@ class DocStyle(ABC):
 class GoogleDocstring(DocStyle):
     def format(self, t: DocTarget) -> str:
         i = t.indent
-        body = [f'{i}"""TODO: {t.name} の目的を 1 行で。']
+        body = [f'{i}"""TODO: the purpose of {t.name} in one line.']
         if t.params:
             body += ["", f"{i}Args:"] + [
                 f"{i}    {n}{f' ({ty})' if ty else ''}: TODO" for n, ty in t.params
@@ -115,14 +115,14 @@ class GoogleDocstring(DocStyle):
         if t.returns and t.returns != "None":
             body += ["", f"{i}Returns:", f"{i}    {t.returns}: TODO"]
         if t.raises:
-            body += ["", f"{i}Raises:"] + [f"{i}    {r}: TODO 送出条件" for r in t.raises]
+            body += ["", f"{i}Raises:"] + [f"{i}    {r}: TODO when it is raised" for r in t.raises]
         return "\n".join(body + [f'{i}"""'])
 
 
 class NumpyDocstring(DocStyle):
     def format(self, t: DocTarget) -> str:
         i = t.indent
-        body = [f'{i}"""TODO: {t.name} の目的を 1 行で。']
+        body = [f'{i}"""TODO: the purpose of {t.name} in one line.']
         if t.params:
             body += ["", f"{i}Parameters", f"{i}----------"]
             for n, ty in t.params:
@@ -137,7 +137,7 @@ class NumpyDocstring(DocStyle):
 class JsDocStyle(DocStyle):
     def format(self, t: DocTarget) -> str:
         i = t.indent
-        body = [f"{i}/**", f"{i} * TODO: {t.name} の目的を 1 行で。"]
+        body = [f"{i}/**", f"{i} * TODO: the purpose of {t.name} in one line."]
         body += [f"{i} * @param {{{ty or '*'}}} {n} TODO" for n, ty in t.params]
         if t.returns and t.returns != "void":
             body.append(f"{i} * @returns {{{t.returns}}} TODO")

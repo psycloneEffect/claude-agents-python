@@ -1,27 +1,27 @@
 ---
 name: readme-update
-description: 変更内容（git 差分）に合わせて README の更新が必要な箇所を特定し更新する。「README 更新して」「/readme-update」で使用。
+description: Finds the parts of the README that need updating for the current changes (git diff) and updates them. Use for "update the README" or "/readme-update".
 metadata:
   version: "1.0.0"
 ---
 
 # readme-update
 
-## 概要
-基準ブランチからの変更ファイルを分析し、README のどのセクション（インストール・設定・使い方・スクリプト等）に影響するかを判定する。影響判定はスクリプト、実際の文章更新は Claude が差分の中身を読んで行う。
+## Overview
+Analyzes the files changed since the base branch and works out which README sections (installation, configuration, usage, scripts, and so on) they affect. The script judges the impact; Claude reads the diff and updates the text.
 
-## 使うタイミング
-- PR 作成前、依存関係・環境変数・CLI オプションを変えたとき
+## When to use
+- Before opening a PR, or after changing dependencies, environment variables or CLI options
 - `/readme-update [--base main]`
 
-## 手順
-1. 下記スクリプトを `scripts/readme_update.py` として実行し、更新計画（影響セクション一覧）を得る。
-2. Claude が各影響について `git diff <base> -- <ファイル>` を読み、README の該当セクションを更新する。
-   - セクションが存在しない場合は追加を提案（勝手に構成を大きく変えない）
-3. コマンド例・バージョン番号・環境変数名は差分と完全一致させる。
-4. 変更後の README 差分をユーザーに提示する。
+## Steps
+1. Run the script below as `scripts/readme_update.py` to get an update plan (the list of affected sections).
+2. For each impact, Claude reads `git diff <base> -- <file>` and updates the matching README section.
+   - If the section doesn't exist, propose adding it (don't restructure the README on your own)
+3. Make command examples, version numbers and environment variable names match the diff exactly.
+4. Show the README diff to the user.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class GitClient {+changed_files(base) list~str~}
@@ -36,13 +36,13 @@ classDiagram
     ReadmeUpdatePlanner --> ReadmeDocument
     ReadmeUpdatePlanner o-- ImpactRule
 ```
-- `GitClient` は外部コマンド実行を隠蔽する**アダプタ**。テスト時はフェイクに差し替え可能（依存性注入）。
-- `ImpactRule` はファイルパスと README 見出しキーワードの対応を持つ。
+- `GitClient` is an **adapter** that hides running external commands. Tests can swap in a fake (dependency injection).
+- `ImpactRule` maps file paths to keywords in README headings.
 
-## 実装（補助スクリプト: scripts/readme_update.py）
+## Implementation (helper script: scripts/readme_update.py)
 ```python
 #!/usr/bin/env python3
-"""readme-update 補助スクリプト: 変更ファイルから README の更新が必要なセクションを特定する。"""
+"""readme-update helper script: works out which README sections need updating from the changed files."""
 
 from __future__ import annotations
 
@@ -117,31 +117,31 @@ class DependencyImpact(ImpactRule):
         ".tool-versions",
     )
     keywords = ("install", "インストール", "requirement", "必要", "setup", "セットアップ", "前提")
-    reason = "依存関係・ランタイムバージョンの変更"
+    reason = "Dependencies or runtime version changed"
 
 
 class EnvImpact(ImpactRule):
     patterns = (".env.example", ".env.sample", "*.env.example", "config/*.yml", "settings.py")
     keywords = ("config", "設定", "environment", "環境変数")
-    reason = "設定項目・環境変数の変更"
+    reason = "Settings or environment variables changed"
 
 
 class CliImpact(ImpactRule):
     patterns = ("*cli*", "*/commands/*", "bin/*", "*__main__.py")
     keywords = ("usage", "使い方", "cli", "command", "コマンド")
-    reason = "CLI・コマンドの変更"
+    reason = "CLI or commands changed"
 
 
 class ScriptImpact(ImpactRule):
     patterns = ("Makefile", "justfile", "Taskfile.yml", "scripts/*")
     keywords = ("development", "開発", "script", "test", "テスト", "build", "ビルド")
-    reason = "開発用スクリプトの変更"
+    reason = "Development scripts changed"
 
 
 class DockerImpact(ImpactRule):
     patterns = ("Dockerfile", "docker-compose*.yml", "compose*.yaml", "compose*.yml")
     keywords = ("docker", "コンテナ", "deploy", "デプロイ", "起動")
-    reason = "コンテナ構成の変更"
+    reason = "Container setup changed"
 
 
 @dataclass(frozen=True)
@@ -185,19 +185,19 @@ def main() -> int:
     try:
         items = planner.plan(args.base)
     except subprocess.CalledProcessError as exc:
-        print(f"git の実行に失敗: {exc.stderr.strip()}", file=sys.stderr)
+        print(f"Failed to run git: {exc.stderr.strip()}", file=sys.stderr)
         return 2
     if not items:
         print(
-            "README に影響しそうな変更は検出されませんでした（コード本体の機能追加は Claude が別途判断）。"
+            "No changes likely to affect the README were found (Claude judges new features in the code separately)."
         )
         return 0
-    print("| 影響 | 変更ファイル | README の該当セクション |\n|---|---|---|")
+    print("| Impact | Changed files | README section |\n|---|---|---|")
     for it in items:
         sec = (
-            f"{it.section.title}（L{it.section.line}）"
+            f"{it.section.title} (L{it.section.line})"
             if it.section
-            else "**該当なし → 追加を検討**"
+            else "**None → consider adding one**"
         )
         print(f"| {it.reason} | {', '.join(it.files)} | {sec} |")
     return 0
@@ -207,20 +207,20 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-- 更新計画の表（上記スクリプト出力）
-- README の unified diff
-- 更新しなかった影響項目とその理由
+## Output format
+- The update plan table (the script output above)
+- A unified diff of the README
+- Impacts you didn't act on, and why
 
-## 制約・注意
-- ファイル名パターンによる判定のため、機能追加そのもの（新しい API 等）は検出できない。Claude がコミット内容から判断する。
-- README に存在しない機能説明を創作しない。
+## Constraints and notes
+- Detection is based on file-name patterns, so new features themselves (a new API, say) aren't detected. Claude judges them from the commits.
+- Don't invent descriptions of features the README doesn't cover.
 
-## バージョン管理（SemVer）
-- MAJOR: CLI 引数・出力の非互換変更
-- MINOR: ImpactRule の追加
-- PATCH: パターン・キーワードの修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to CLI arguments or output
+- MINOR: new ImpactRules
+- PATCH: fixes to patterns and keywords
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""type-strengthen 補助スクリプト: TypeScript の弱い型と tsconfig の strict 設定を監査する。"""
+"""type-strengthen helper script: audits weak types in TypeScript and the strict settings in tsconfig."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class TsSource:
         self.lines = path.read_text(encoding="utf-8").splitlines()
 
     def code_lines(self) -> list[tuple[int, str, str]]:
-        """(行番号, 文字列とコメントを除去した行, 元の行) を返す。ブロックコメントも除去。"""
+        """Returns (line number, line without strings and comments, original line). Block comments are removed too."""
         out, in_block = [], False
         for no, raw in enumerate(self.lines, 1):
             line = raw
@@ -61,7 +61,7 @@ class TypeRule(ABC):
 
 class RegexTypeRule(TypeRule):
     pattern: re.Pattern[str]
-    use_comments: bool = False  # True ならコメントを残した元の行で判定
+    use_comments: bool = False  # If True, match against the original line, comments included
 
     def check(self, src: TsSource) -> list[Weakness]:
         if self.use_comments:
@@ -82,22 +82,22 @@ class ExplicitAnyRule(RegexTypeRule):
         "TS001",
         re.compile(r"(:\s*any\b|<any>|\bany\[\]|Array<any>|Record<[^,>]+,\s*any>)"),
     )
-    advice = "unknown + 型ガード、またはジェネリクスへ"
+    advice = "Use unknown + a type guard, or generics"
 
 
 class AnyAssertionRule(RegexTypeRule):
     rule_id, pattern = "TS002", re.compile(r"\bas\s+any\b|\bas\s+unknown\s+as\b")
-    advice = "型アサーションで検査を回避している。型ガード関数（x is T）を実装"
+    advice = "A type assertion bypasses checking. Implement a type guard (x is T)"
 
 
 class TsIgnoreRule(RegexTypeRule):
     rule_id, pattern, use_comments = "TS003", re.compile(r"@ts-(ignore|nocheck)"), True
-    advice = "@ts-expect-error + 理由コメントに変更し、根本の型を修正"
+    advice = "Change to @ts-expect-error + a comment with the reason, and fix the underlying type"
 
 
 class NonNullAssertionRule(RegexTypeRule):
     rule_id, pattern = "TS004", re.compile(r"[\w)\]]!(?=[.\[(;,)\s])(?!=)")
-    advice = "非 null アサーション。早期 return やオプショナルチェーンで絞り込み"
+    advice = "Non-null assertion. Narrow with an early return or optional chaining"
 
 
 class MissingReturnTypeRule(RegexTypeRule):
@@ -105,7 +105,7 @@ class MissingReturnTypeRule(RegexTypeRule):
     pattern = re.compile(
         r"^\s*export\s+(?:default\s+)?(?:async\s+)?function\s+\w*\s*(?:<[^>]*>)?\([^)]*\)\s*\{"
     )
-    advice = "export 関数に戻り値型を明示（公開 I/F の意図しない変化を防ぐ）"
+    advice = "Declare the return type of exported functions (prevents unintended changes to the public interface)"
 
 
 class TsConfigAuditor:
@@ -119,16 +119,16 @@ class TsConfigAuditor:
 
     def audit(self, path: Path) -> list[str]:
         if not path.exists():
-            return [f"{path} が見つかりません"]
+            return [f"{path} was not found"]
         text = re.sub(r"(?<![:\"])//.*$", "", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-        text = re.sub(r",(\s*[}\]])", r"\1", text)  # 末尾カンマ
+        text = re.sub(r",(\s*[}\]])", r"\1", text)  # Trailing commas
         try:
             options = json.loads(text).get("compilerOptions", {})
         except json.JSONDecodeError as exc:
-            return [f"tsconfig を解析できません（extends 先も含め手動確認）: {exc}"]
+            return [f"Cannot parse the tsconfig (check it by hand, including what it extends): {exc}"]
         return [
-            f"`{k}` が未設定または false（推奨: true）"
+            f"`{k}` is unset or false (recommended: true)"
             for k, v in self.REQUIRED.items()
             if options.get(k) is not v
         ]
@@ -172,13 +172,13 @@ def main() -> int:
         MissingReturnTypeRule(),
     ]
     weaknesses = TypeStrengthenAnalyzer(rules).analyze(args.target)
-    print("## tsconfig 監査")
-    print("\n".join(f"- {m}" for m in TsConfigAuditor().audit(args.tsconfig)) or "- 問題なし")
-    print("\n## 弱い型\n| 場所 | ルール | コード | 方針 |\n|---|---|---|---|")
+    print("## tsconfig audit")
+    print("\n".join(f"- {m}" for m in TsConfigAuditor().audit(args.tsconfig)) or "- No problems")
+    print("\n## Weak types\n| Location | Rule | Code | Approach |\n|---|---|---|---|")
     for w in weaknesses:
         snippet = w.snippet.replace("|", r"\|")
         print(f"| {w.path}:{w.line} | {w.rule_id} | `{snippet}` | {w.advice} |")
-    print(f"\n合計 {len(weaknesses)} 件", file=sys.stderr)
+    print(f"\nTotal: {len(weaknesses)}", file=sys.stderr)
     return 0
 
 

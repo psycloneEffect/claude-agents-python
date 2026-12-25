@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dev-skills 補助スクリプト: スキル群の一覧表示と整合性チェック（名前・SemVer・スクリプト版数の同期）。"""
+"""dev-skills helper script: lists the skills and checks their consistency (names, SemVer, script versions)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class SemVer:
     def parse(cls, text: str) -> SemVer:
         m = cls._RE.match(text.strip())
         if not m:
-            raise ValueError(f"SemVer（MAJOR.MINOR.PATCH）ではありません: {text!r}")
+            raise ValueError(f"Not SemVer (MAJOR.MINOR.PATCH): {text!r}")
         return cls(*map(int, m.groups()))
 
     def __str__(self) -> str:
@@ -87,16 +87,16 @@ class ManifestRule(ABC):
 
 
 class NameRule(ManifestRule):
-    """name はディレクトリ名と一致し、小文字・数字・ハイフンのみ（64 文字以内）。"""
+    """The name matches the directory name and uses only lowercase letters, digits and hyphens (64 characters or fewer)."""
 
     _RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
     def check(self, m: SkillManifest) -> list[str]:
         errors = []
         if m.name != m.directory.name:
-            errors.append(f"name `{m.name}` がディレクトリ名 `{m.directory.name}` と不一致")
+            errors.append(f"name `{m.name}` does not match the directory name `{m.directory.name}`")
         if not self._RE.match(m.name) or len(m.name) > 64:
-            errors.append(f"name `{m.name}` は小文字英数字とハイフン、64 文字以内にする")
+            errors.append(f"name `{m.name}` must use lowercase letters, digits and hyphens, and be 64 characters or fewer")
         return errors
 
 
@@ -106,9 +106,9 @@ class DescriptionRule(ManifestRule):
 
     def check(self, m: SkillManifest) -> list[str]:
         if not m.description:
-            return ["description がない（自動選択されなくなる）"]
+            return ["description is missing (the skill will not be selected automatically)"]
         return (
-            [f"description が {len(m.description)} 文字（上限 {self.max_len}）"]
+            [f"description is {len(m.description)} characters long (limit {self.max_len})"]
             if len(m.description) > self.max_len
             else []
         )
@@ -124,11 +124,11 @@ class SemVerRule(ManifestRule):
 
 
 class ScriptVersionSyncRule(ManifestRule):
-    """補助スクリプトの __version__ は SKILL.md の version と一致させる（片方だけ上げる事故を防ぐ）。"""
+    """A helper script's __version__ must match the version in SKILL.md (so that neither is raised alone)."""
 
     def check(self, m: SkillManifest) -> list[str]:
         return [
-            f"scripts/{name} の __version__ {v or '(なし)'} が SKILL.md の {m.version} と不一致"
+            f"__version__ {v or '(none)'} in scripts/{name} does not match {m.version} in SKILL.md"
             for name, v in m.script_versions.items()
             if v != m.version
         ]
@@ -153,17 +153,17 @@ def main() -> int:
         "--root",
         type=Path,
         default=Path(__file__).resolve().parents[2],
-        help="skills ディレクトリ（既定: このスクリプトの 2 階層上）",
+        help="skills directory (default: two levels above this script)",
     )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     registry = SkillRegistry.discover(args.root)
     if args.command == "list":
-        print("| スキル | バージョン | スクリプト |\n|---|---|---|")
+        print("| Skill | Version | Scripts |\n|---|---|---|")
         for m in registry.manifests:
             print(f"| `{m.name}` | {m.version} | {', '.join(m.script_versions) or '-'} |")
         print(
-            f"\n合計 {len(registry.manifests)} スキル（子 {len(registry.children())}）",
+            f"\nTotal: {len(registry.manifests)} skills ({len(registry.children())} child skills)",
             file=sys.stderr,
         )
         return 0
@@ -171,7 +171,7 @@ def main() -> int:
         [NameRule(), DescriptionRule(), SemVerRule(), ScriptVersionSyncRule()]
     ).audit(registry)
     if not problems:
-        print(f"OK: {len(registry.manifests)} スキルすべて整合しています。")
+        print(f"OK: all {len(registry.manifests)} skills are consistent.")
         return 0
     for name, errors in problems.items():
         print(f"## {name}\n" + "\n".join(f"- {e}" for e in errors))

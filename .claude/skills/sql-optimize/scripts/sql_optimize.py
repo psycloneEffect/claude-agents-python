@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sql-optimize 補助スクリプト: SQL アンチパターンの検出とインデックス候補の提案。"""
+"""sql-optimize helper script: detects SQL anti-patterns and suggests index candidates."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ class SqlSplitter:
         while i < len(text):
             ch = text[i]
             if quote is None and text.startswith("--", i):
-                # 行コメント内の引用符や ; で分割を狂わせない（コメント本文は normalized が除去する）
+                # Don't let quotes or ; inside line comments break the splitting (normalized removes the comment text)
                 end = text.find("\n", i)
                 end = len(text) if end == -1 else end
                 buf.append(text[i:end])
@@ -128,16 +128,16 @@ class _RegexRule(AntiPatternRule):
 class SelectStarRule(_RegexRule):
     rule_id, pattern = "SQ001", re.compile(r"\bSELECT\s+(?:DISTINCT\s+)?\*", re.IGNORECASE)
     problem, fix = (
-        "SELECT * で不要列を取得",
-        "必要な列を列挙（カバリングインデックスの余地も生まれる）",
+        "SELECT * fetches unneeded columns",
+        "List the columns you need (this also makes covering indexes possible)",
     )
 
 
 class LeadingWildcardRule(_RegexRule):
     rule_id, pattern = "SQ002", re.compile(r"\bLIKE\s+'%", re.IGNORECASE)
     problem, fix = (
-        "前方ワイルドカード LIKE は B-tree インデックスが使えない",
-        "全文検索 / pg_trgm（GIN）/ 検索エンジンを検討",
+        "A leading-wildcard LIKE cannot use a B-tree index",
+        "Consider full-text search / pg_trgm (GIN) / a search engine",
     )
 
 
@@ -148,16 +148,16 @@ class FunctionOnColumnRule(_RegexRule):
         re.IGNORECASE,
     )
     problem, fix = (
-        "WHERE 句で列に関数を適用（インデックスが効かない）",
-        "条件を列側を裸にした範囲条件へ書き換えるか、式インデックスを作成",
+        "A function is applied to a column in WHERE (the index is not used)",
+        "Rewrite it as a range condition on the bare column, or create an expression index",
     )
 
 
 class NotInSubqueryRule(_RegexRule):
     rule_id, pattern = "SQ004", re.compile(r"\bNOT\s+IN\s*\(\s*SELECT\b", re.IGNORECASE)
     problem, fix = (
-        "NOT IN (サブクエリ) は NULL で結果が空になる危険と性能問題",
-        "NOT EXISTS か LEFT JOIN ... IS NULL へ",
+        "NOT IN (subquery) returns nothing if there is a NULL, and performs poorly",
+        "Use NOT EXISTS or LEFT JOIN ... IS NULL",
     )
 
 
@@ -171,8 +171,8 @@ class LargeOffsetRule(AntiPatternRule):
             return Advice(
                 self.rule_id,
                 stmt.index,
-                f"OFFSET {offset}: 読み飛ばし行も走査される",
-                "キーセットページネーション（WHERE id > :last_id ORDER BY id LIMIT n）へ",
+                f"OFFSET {offset}: skipped rows are scanned too",
+                "Use keyset pagination (WHERE id > :last_id ORDER BY id LIMIT n)",
             )
         return None
 
@@ -187,8 +187,8 @@ class OrConditionRule(AntiPatternRule):
             return Advice(
                 self.rule_id,
                 stmt.index,
-                "異なる列の OR 条件でインデックスが効きにくい",
-                "UNION ALL への分割、または各列のインデックス + 実行計画で Bitmap/Index Merge を確認",
+                "OR conditions on different columns make indexes less effective",
+                "Split into UNION ALL, or index each column and check for Bitmap/Index Merge in the execution plan",
             )
         return None
 
@@ -208,7 +208,7 @@ class IndexCandidate:
 class IndexAdvisor:
     def suggest(self, stmt: SqlStatement) -> IndexCandidate | None:
         table = stmt.first_table()
-        cols = stmt.equality_columns() + stmt.range_columns()[:1]  # 範囲条件は 1 列まで有効
+        cols = stmt.equality_columns() + stmt.range_columns()[:1]  # Only the first range condition can use the index
         cols += [c for c in stmt.order_columns() if c not in cols]
         return IndexCandidate(stmt.index, table, tuple(cols[:4])) if table and cols else None
 
@@ -242,11 +242,11 @@ def main() -> int:
         args.source.read_text(encoding="utf-8")
     )
     print(
-        f"対象ステートメント: {len(stmts)} 件\n\n## アンチパターン\n| # | ルール | 問題 | 改善 |\n|---|---|---|---|"
+        f"Statements: {len(stmts)}\n\n## Anti-patterns\n| # | Rule | Problem | Improvement |\n|---|---|---|---|"
     )
     for a in advices:
         print(f"| {a.statement} | {a.rule_id} | {a.problem} | {a.fix} |")
-    print("\n## インデックス候補（既存インデックスと実行計画で要検証）")
+    print("\n## Index candidates (check against existing indexes and the execution plan)")
     for c in indexes:
         print(f"- #{c.statement}: `{c.ddl(args.dialect)}`")
     return 0

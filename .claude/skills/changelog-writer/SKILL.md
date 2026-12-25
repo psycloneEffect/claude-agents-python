@@ -1,27 +1,27 @@
 ---
 name: changelog-writer
-description: コミット履歴（Conventional Commits）から CHANGELOG を作成し、次のセマンティックバージョンを提案する。「CHANGELOG 作って」「リリースノート」「/changelog-writer」で使用。
+description: Writes a CHANGELOG from the commit history (Conventional Commits) and suggests the next semantic version. Use for "write the CHANGELOG", "release notes" or "/changelog-writer".
 metadata:
   version: "1.0.0"
 ---
 
 # changelog-writer
 
-## 概要
-前回タグから HEAD までのコミットを Conventional Commits として解析し、Keep a Changelog 形式のセクション（Added / Changed / Fixed / Removed / Security 等）に分類する。同時にコミット種別から次のバージョン（SemVer）を算出する。利用者向けの文章への言い換えは Claude が行う。
+## Overview
+Parses the commits from the previous tag to HEAD as Conventional Commits and groups them into Keep a Changelog sections (Added / Changed / Fixed / Removed / Security, etc.). It also works out the next version (SemVer) from the commit types. Claude rewrites the entries for users.
 
-## 使うタイミング
-- リリース作業、タグ付け前
+## When to use
+- Release work, before tagging
 - `/changelog-writer [--from v1.2.0] [--to HEAD]`
 
-## 手順
-1. 下記スクリプトを `scripts/changelog_writer.py` として実行する（`--from` 省略時は最新タグ）。
-2. 出力の「次バージョン案」を確認する。`BREAKING CHANGE` / `!` があれば MAJOR。
-3. Claude が各項目を **利用者視点の文章** に書き換える（内部リファクタリングなど利用者に無関係な項目は除外を提案）。
-4. 規約外のコミット（「Unclassified」）は内容を読んで適切なセクションに振り分ける。
-5. 既存 `CHANGELOG.md` の `## [Unreleased]` 直下に挿入し、差分を提示する。タグ作成は行わない（ユーザーが実施）。
+## Steps
+1. Run the script below as `scripts/changelog_writer.py` (uses the latest tag when `--from` is omitted).
+2. Check the "Suggested next version" in the output. `BREAKING CHANGE` / `!` means MAJOR.
+3. Claude rewrites each entry **from the user's point of view** (and suggests leaving out entries that don't concern users, such as internal refactoring).
+4. Read commits that don't follow the convention ("Unclassified") and move them to the right section.
+5. Insert the result right under `## [Unreleased]` in the existing `CHANGELOG.md` and present the diff. Don't create tags (the user does that).
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class SemVer {+major +minor +patch +parse(s)$ +bump(Bump) SemVer}
@@ -34,13 +34,13 @@ classDiagram
     SemVer --> Bump
     ChangelogRenderer --> Commit
 ```
-- `SemVer` は**値オブジェクト**（不変・比較可能）。バージョン計算ロジックをここに閉じ込める。
-- 1.0.0 未満では破壊的変更を MINOR として扱う（SemVer 仕様 4 項の慣習に従うオプション）。
+- `SemVer` is a **value object** (immutable and comparable). The version calculation logic is contained here.
+- Below 1.0.0, breaking changes count as MINOR (an option that follows the convention in item 4 of the SemVer spec).
 
-## 実装（補助スクリプト: scripts/changelog_writer.py）
+## Implementation (helper script: scripts/changelog_writer.py)
 ```python
 #!/usr/bin/env python3
-"""changelog-writer 補助スクリプト: Conventional Commits から CHANGELOG 草案と次バージョンを生成する。"""
+"""changelog-writer helper script: drafts a CHANGELOG and suggests the next version from Conventional Commits."""
 
 from __future__ import annotations
 
@@ -80,12 +80,12 @@ class SemVer:
     def parse(cls, text: str) -> SemVer:
         m = cls._RE.match(text.strip())
         if not m:
-            raise ValueError(f"SemVer ではありません: {text}")
+            raise ValueError(f"Not SemVer: {text}")
         return cls(int(m["major"]), int(m["minor"]), int(m["patch"]), m["prefix"])
 
     def bump(self, kind: Bump) -> SemVer:
         if kind is Bump.MAJOR and self.major == 0:
-            kind = Bump.MINOR  # 0.x 系では破壊的変更を MINOR で表現する慣習
+            kind = Bump.MINOR  # By convention, 0.x versions express breaking changes as MINOR
         if kind is Bump.MAJOR:
             return SemVer(self.major + 1, 0, 0, self.prefix)
         if kind is Bump.MINOR:
@@ -189,7 +189,7 @@ class ChangelogRenderer:
         groups: dict[str, list[str]] = {}
         for c in commits:
             if c.type in {"chore", "ci", "test", "style", "build"} and not c.breaking:
-                continue  # 利用者に無関係な種別
+                continue  # Types that don't concern users
             section = (
                 "Breaking Changes" if c.breaking else self.SECTIONS.get(c.type, "Unclassified")
             )
@@ -214,13 +214,13 @@ def main() -> int:
     try:
         current = SemVer.parse(start) if start else SemVer(0, 0, 0)
     except ValueError:
-        print(f"基準 {start} は SemVer 形式ではないため 0.0.0 として計算します", file=sys.stderr)
+        print(f"The base {start} is not SemVer, so 0.0.0 is used instead", file=sys.stderr)
         current = SemVer(0, 0, 0)
     commits = log.commits(start, args.end)
     bump = VersionPolicy().decide(commits)
     nxt = current.bump(bump)
     print(
-        f"<!-- 現在: {current} / 判定: {bump.name} / 次バージョン案: {nxt} / コミット {len(commits)} 件 -->"
+        f"<!-- Current: {current} / Bump: {bump.name} / Suggested next version: {nxt} / Commits: {len(commits)} -->"
     )
     print(ChangelogRenderer().render(nxt, commits, date.today()))
     return 0
@@ -230,26 +230,26 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-Keep a Changelog 準拠:
+## Output format
+Following Keep a Changelog:
 ```markdown
 ## [1.3.0] - 2026-10-13
 ### Added
-- **auth**: SSO ログインに対応 (a1b2c3d)
+- **auth**: Support SSO login (a1b2c3d)
 ### Fixed
 - ...
 ```
 
-## 制約・注意
-- Conventional Commits に従っていないリポジトリでは「Unclassified」が多くなる。Claude が内容から分類する。
-- 次バージョンは**提案**。最終決定とタグ付けはユーザーが行う。
-- プレリリース（`-rc.1` 等）は v1.0.0 では非対応。
+## Constraints and notes
+- Repositories that don't follow Conventional Commits get many "Unclassified" entries. Claude classifies them from their contents.
+- The next version is a **suggestion**. The user makes the final decision and creates the tag.
+- v1.0.0 doesn't support pre-releases (`-rc.1`, etc.).
 
-## バージョン管理（SemVer）
-- MAJOR: 出力形式（Keep a Changelog 以外への変更）や CLI の非互換変更
-- MINOR: プレリリース対応などの機能追加
-- PATCH: パース不具合の修正
+## Versioning (SemVer)
+- MAJOR: changing the output format (away from Keep a Changelog) or incompatible CLI changes
+- MINOR: new features such as pre-release support
+- PATCH: parsing fixes
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

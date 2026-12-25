@@ -1,29 +1,29 @@
 ---
 name: pr-description
-description: リポジトリの PR テンプレートに沿って、コミット履歴と変更ファイルから PR の説明文を作成する。「PR の説明書いて」「/pr-description」で使用。
+description: Writes a PR description from the commit history and changed files, following the repository's PR template. Use for "write the PR description" or "/pr-description".
 metadata:
   version: "1.0.0"
 ---
 
 # pr-description
 
-## 概要
-`.github/pull_request_template.md` などの PR テンプレートを読み込み、見出しごとに「概要」「変更内容」「テスト」「関連 Issue」などを埋めた説明文を作る。機械的に集められる情報（コミット一覧、変更ファイル、Issue 番号）はスクリプトが埋め、変更の意図・レビュー観点・影響範囲は Claude が差分を読んで書く。
+## Overview
+Reads the PR template (`.github/pull_request_template.md`, etc.) and writes a description that fills in each heading, such as "Summary", "Changes", "Tests" and "Related issues". The script fills in what can be collected mechanically (commit list, changed files, issue numbers); Claude reads the diff and writes the intent, review focus and impact.
 
-## 使うタイミング
-- PR 作成前
+## When to use
+- Before creating a PR
 - `/pr-description [--base main]`
 
-## 手順
-1. 下記スクリプトを `scripts/pr_description.py` として実行し、テンプレートに沿った下書きを得る（テンプレートがなければ既定テンプレート）。
-2. Claude が `git diff <base>...HEAD` を読み、`TODO` の箇所を書く。
-   - 概要: なぜこの変更が必要か（What より Why）
-   - レビュー観点: 特に見てほしい箇所、判断に迷った点
-   - 影響範囲・リスク、スクリーンショットが必要な UI 変更の有無
-3. テンプレートのチェックボックスは、確認できたものだけチェックする。未確認の項目を勝手にチェックしない。
-4. 完成した本文を提示する。`gh pr create` 等の実行はユーザーの確認後に行う。
+## Steps
+1. Run the script below as `scripts/pr_description.py` to get a draft that follows the template (or the default template if there is none).
+2. Claude reads `git diff <base>...HEAD` and fills in the `TODO`s.
+   - Summary: why this change is needed (why rather than what)
+   - Review focus: parts that need particular attention, decisions you were unsure about
+   - Impact and risks, and whether UI changes need screenshots
+3. Tick only the template checkboxes you have confirmed. Never tick unconfirmed items on your own.
+4. Show the finished text. Run `gh pr create` or similar only after the user confirms.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class GitClient {+commits(base) +changed_files(base) +branch()}
@@ -40,13 +40,13 @@ classDiagram
     PrDescriptionBuilder --> PrContext
     PrTemplate o-- Section
 ```
-- 見出し名（日本語・英語の揺れ）と Filler の対応を `supports()` で判定する **Strategy**。どの Filler にも該当しない見出しはテンプレートの本文をそのまま残す。
-- `GitClient` を注入可能にし、テストではフェイクで差し替える。
+- A **Strategy** whose `supports()` matches headings (which vary, in Japanese and English) to fillers. Headings that no filler supports keep the template's text.
+- `GitClient` is injectable, so tests can swap in a fake.
 
-## 実装（補助スクリプト: scripts/pr_description.py）
+## Implementation (helper script: scripts/pr_description.py)
 ```python
 #!/usr/bin/env python3
-"""pr-description 補助スクリプト: PR テンプレートに沿って説明文の下書きを作る。"""
+"""pr-description helper script: drafts a description that follows the PR template."""
 
 from __future__ import annotations
 
@@ -66,15 +66,15 @@ TEMPLATE_CANDIDATES = (
     "pull_request_template.md",
     ".github/PULL_REQUEST_TEMPLATE/default.md",
 )
-DEFAULT_TEMPLATE = """## 概要
+DEFAULT_TEMPLATE = """## Summary
 
-## 変更内容
+## Changes
 
-## テスト
+## Tests
 
-## 関連 Issue
+## Related issues
 
-## レビュー観点
+## Review focus
 """
 
 
@@ -115,8 +115,8 @@ class PrContext:
     @property
     def issues(self) -> list[str]:
         text = " ".join([self.branch, *self.commits])
-        keys = re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", text)  # Jira 形式: PROJ-123
-        numbers = [f"#{n}" for n in re.findall(r"(?<![\w-])#(\d+)\b", text)]  # GitHub 形式: #123
+        keys = re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", text)  # Jira style: PROJ-123
+        numbers = [f"#{n}" for n in re.findall(r"(?<![\w-])#(\d+)\b", text)]  # GitHub style: #123
         return list(dict.fromkeys(keys + numbers))
 
 
@@ -133,7 +133,7 @@ class PrTemplate:
 
     @classmethod
     def parse(cls, text: str) -> PrTemplate:
-        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)  # 記入ガイドのコメントは除去
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)  # Drop comments that explain how to fill it in
         parts = re.split(r"^(#{1,3} .+)$", text, flags=re.MULTILINE)
         tpl = cls(parts[0].strip())
         for i in range(1, len(parts), 2):
@@ -165,18 +165,18 @@ class SummaryFiller(SectionFiller):
     keywords = ("概要", "summary", "description", "背景", "why", "目的")
 
     def fill(self, section: Section, ctx: PrContext) -> str:
-        return "TODO: なぜこの変更が必要か（背景・目的）を 2〜3 文で"
+        return "TODO: why this change is needed (background, purpose), in 2 or 3 sentences"
 
 
 class ChangesFiller(SectionFiller):
     keywords = ("変更", "changes", "what", "内容")
 
     def fill(self, section: Section, ctx: PrContext) -> str:
-        labels = {"A": "追加", "M": "変更", "D": "削除", "R": "移動"}
-        commits = "\n".join(f"- {c}" for c in ctx.commits) or "- （コミットなし）"
+        labels = {"A": "Added", "M": "Modified", "D": "Deleted", "R": "Renamed"}
+        commits = "\n".join(f"- {c}" for c in ctx.commits) or "- (no commits)"
         files = "\n".join(f"- {labels.get(s, s)}: `{p}`" for s, p in ctx.files[:30])
-        more = f"\n- ほか {len(ctx.files) - 30} ファイル" if len(ctx.files) > 30 else ""
-        return f"{commits}\n\n<details><summary>変更ファイル（{len(ctx.files)}）</summary>\n\n{files}{more}\n</details>"
+        more = f"\n- and {len(ctx.files) - 30} more files" if len(ctx.files) > 30 else ""
+        return f"{commits}\n\n<details><summary>Changed files ({len(ctx.files)})</summary>\n\n{files}{more}\n</details>"
 
 
 class TestingFiller(SectionFiller):
@@ -190,19 +190,19 @@ class TestingFiller(SectionFiller):
         ]
         added = (
             "\n".join(f"- `{p}`" for p in test_files)
-            or "- テストファイルの変更なし（TODO: 理由または手動確認手順）"
+            or "- No test files changed (TODO: the reason, or manual verification steps)"
         )
         keep = (
             f"\n\n{section.body}" if "- [" in section.body else ""
-        )  # テンプレートのチェックリストは保持
-        return f"変更・追加したテスト:\n{added}{keep}"
+        )  # Keep the checklist from the template
+        return f"Tests changed or added:\n{added}{keep}"
 
 
 class IssueFiller(SectionFiller):
     keywords = ("issue", "関連", "related", "ticket", "チケット")
 
     def fill(self, section: Section, ctx: PrContext) -> str:
-        return "\n".join(f"- {i}" for i in ctx.issues) or "- TODO: 関連 Issue（なければ「なし」）"
+        return "\n".join(f"- {i}" for i in ctx.issues) or "- TODO: related issues (\"None\" if there are none)"
 
 
 class PrDescriptionBuilder:
@@ -228,7 +228,7 @@ def main() -> int:
     try:
         ctx = PrContext(git.branch(), git.commits(args.base), git.changed_files(args.base))
     except subprocess.CalledProcessError as exc:
-        print(f"git の実行に失敗: {exc.stderr.strip()}", file=sys.stderr)
+        print(f"Failed to run git: {exc.stderr.strip()}", file=sys.stderr)
         return 2
     builder = PrDescriptionBuilder(
         [SummaryFiller(), ChangesFiller(), TestingFiller(), IssueFiller()]
@@ -241,20 +241,20 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-- PR テンプレートの見出し構成そのままの Markdown（テンプレートがなければ既定の 5 見出し）
-- PR タイトル案（Conventional Commits 形式、72 文字以内）を冒頭に添える
+## Output format
+- Markdown with the headings of the PR template as they are (or the 5 default headings if there is no template)
+- A suggested PR title at the top (Conventional Commits format, 72 characters or fewer)
 
-## 制約・注意
-- 見出しの判定はキーワード一致。独自の見出し名はテンプレート本文を残して `TODO` 扱いになる。
-- Issue 番号はブランチ名・コミット件名から抽出（`#123` / `PROJ-123`）。誤検出がありうるため Claude が確認する。
-- `gh pr create` などの外部送信はユーザーの確認なしに実行しない。
+## Constraints and notes
+- Headings are matched by keyword. Headings with unusual names keep the template's text and are treated as `TODO`.
+- Issue numbers are extracted from the branch name and commit subjects (`#123` / `PROJ-123`). Claude checks them, since false matches are possible.
+- Don't send anything externally, such as with `gh pr create`, without the user's confirmation.
 
-## バージョン管理（SemVer）
-- MAJOR: 既定テンプレート・出力構成の非互換変更
-- MINOR: Filler（見出し対応）の追加
-- PATCH: 抽出・判定ロジックの修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the default template or output structure
+- MINOR: new fillers (supported headings)
+- PATCH: fixes to extraction or matching
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

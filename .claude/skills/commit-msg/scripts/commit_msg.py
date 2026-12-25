@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""commit-msg 補助スクリプト: ステージ済み変更から Conventional Commits の枠を作り、規約を検証する。"""
+"""commit-msg helper script: drafts a Conventional Commits message from staged changes and validates messages."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 __version__ = "1.0.0"
-FENCE = "`" * 3  # Markdown のコードフェンス（本ファイルのフェンスを壊さないよう文字列で生成）
+FENCE = "`" * 3  # Markdown code fence (built as a string so that it doesn't break this file's own fences)
 ALLOWED_TYPES = (
     "feat",
     "fix",
@@ -109,7 +109,7 @@ class BuildOnlyRule(_AllMatchRule):
 
 
 class NewFeatureRule(TypeRule):
-    """ソースファイルの新規追加を含む場合は feat の可能性が高い（確定ではない）。"""
+    """If new source files are added, feat is likely (but not certain)."""
 
     def infer(self, changes: list[StagedChange]) -> str | None:
         src = [
@@ -129,7 +129,7 @@ class TypeInferer:
             result = rule.infer(changes)
             if result:
                 return result
-        return "<feat|fix|refactor|perf を差分から判断>"
+        return "<feat|fix|refactor|perf: decide from the diff>"
 
 
 class ScopeInferer:
@@ -144,7 +144,7 @@ class ScopeInferer:
         if not counter:
             return None
         scope, count = counter.most_common(1)[0]
-        return scope if count == len(changes) else None  # 複数領域にまたがるならスコープなし
+        return scope if count == len(changes) else None  # No scope if the changes span several areas
 
 
 @dataclass(frozen=True)
@@ -164,20 +164,20 @@ class CommitMessage:
         header, _, body = text.strip().partition("\n")
         m = cls._HEADER.match(header)
         if not m:
-            raise ValueError("ヘッダーが `type(scope): subject` 形式ではありません")
+            raise ValueError("The header is not in the form `type(scope): subject`")
         breaking = bool(m["bang"]) or "BREAKING CHANGE:" in body
         return cls(m["type"], m["scope"], m["subject"], breaking, body.strip())
 
     def validate(self) -> list[str]:
         errors = []
         if self.type not in ALLOWED_TYPES:
-            errors.append(f"type `{self.type}` は許可リスト外: {', '.join(ALLOWED_TYPES)}")
+            errors.append(f"type `{self.type}` is not in the allowed list: {', '.join(ALLOWED_TYPES)}")
         if len(self.header) > 72:
-            errors.append(f"ヘッダーが {len(self.header)} 文字（推奨 72 以内）")
+            errors.append(f"The header is {len(self.header)} characters long (72 or fewer recommended)")
         if self.subject.endswith((".", "。")):
-            errors.append("件名末尾の句点は不要")
+            errors.append("The subject should not end with a period")
         if self.subject[:1].isupper() and self.subject[:1].isascii():
-            errors.append("英語の件名は小文字で始める慣習（プロジェクト規約を優先）")
+            errors.append("English subjects conventionally start in lowercase (project conventions take precedence)")
         return errors
 
     @property
@@ -200,8 +200,8 @@ class CommitMsgService:
         msg = CommitMessage(
             self.type_inferer.infer(changes),
             self.scope_inferer.infer(changes),
-            "<命令形で何をしたか>",
-            body="<なぜ変更したか（必要な場合）>",
+            "<what was done, in the imperative>",
+            body="<why it was changed (if needed)>",
         )
         return changes, msg
 
@@ -209,7 +209,7 @@ class CommitMsgService:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."))
-    parser.add_argument("--validate", metavar="MESSAGE", help="メッセージの規約チェックのみ行う")
+    parser.add_argument("--validate", metavar="MESSAGE", help="only check a message against the convention")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     if args.validate is not None:
@@ -229,14 +229,14 @@ def main() -> int:
     try:
         changes, msg = service.draft(args.repo)
     except subprocess.CalledProcessError as exc:
-        print(f"git の実行に失敗: {exc.stderr.strip()}", file=sys.stderr)
+        print(f"Failed to run git: {exc.stderr.strip()}", file=sys.stderr)
         return 2
     if not changes:
-        print("ステージされた変更がありません。", file=sys.stderr)
+        print("There are no staged changes.", file=sys.stderr)
         return 1
-    print("## ステージ済み変更")
+    print("## Staged changes")
     print("\n".join(f"- {c.status} {c.path}" for c in changes))
-    print(f"\n## テンプレート\n{FENCE}\n{msg.render()}\n{FENCE}")
+    print(f"\n## Template\n{FENCE}\n{msg.render()}\n{FENCE}")
     return 0
 
 

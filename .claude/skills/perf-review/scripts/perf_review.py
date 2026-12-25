@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""perf-review 補助スクリプト: N+1・多重ループ・非効率パターンを検出する。"""
+"""perf-review helper script: detects N+1 queries, nested loops and inefficient patterns."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class PerfRule(ABC):
 
 
 class QueryInLoopRule(PerfRule):
-    """ループ内での DB アクセス（N+1 の疑い）。"""
+    """Database access inside a loop (possible N+1)."""
 
     rule_id = "PR001"
     QUERY_ATTRS = {
@@ -89,8 +89,8 @@ class QueryInLoopRule(PerfRule):
                             self.rule_id,
                             ctx.path,
                             node.lineno,
-                            f"ループ内で `.{node.func.attr}()` を呼び出し（N+1 の疑い）",
-                            "O(n) 回のクエリ → 一括取得で O(1) 回",
+                            f"`.{node.func.attr}()` is called inside a loop (possible N+1)",
+                            "O(n) queries → O(1) with a bulk fetch",
                         )
                     )
         return issues
@@ -118,7 +118,7 @@ class NestedLoopRule(PerfRule):
                             self.rule_id,
                             ctx.path,
                             inner.lineno,
-                            "多重ループ。内側が検索目的なら dict/set で索引化",
+                            "Nested loops. If the inner one is a search, index it with a dict/set",
                             "O(n*m) → O(n+m)",
                         )
                     )
@@ -130,7 +130,7 @@ class StringConcatInLoopRule(PerfRule):
     rule_id = "PR003"
 
     def check(self, ctx: ModuleContext) -> list[Issue]:
-        issues, seen = [], set()  # 多重ループでは同じ文が複数のループから見えるため重複を除く
+        issues, seen = [], set()  # Nested loops see the same statement several times, so drop duplicates
         for loop in ctx.loops:
             for node in ast.walk(loop):
                 if (
@@ -146,8 +146,8 @@ class StringConcatInLoopRule(PerfRule):
                             self.rule_id,
                             ctx.path,
                             node.lineno,
-                            "ループ内の文字列 += 連結。list に溜めて ''.join()",
-                            "最悪 O(n^2) → O(n)",
+                            "String += inside a loop. Collect into a list and use ''.join()",
+                            "Worst case O(n^2) → O(n)",
                         )
                     )
         return issues
@@ -163,8 +163,8 @@ class SelectStarRule(PerfRule):
                 self.rule_id,
                 ctx.path,
                 no,
-                "SELECT * は不要列の転送とカバリングインデックス不使用を招く",
-                "転送量削減",
+                "SELECT * transfers unneeded columns and prevents covering indexes",
+                "Less data transferred",
             )
             for no, line in enumerate(ctx.text.splitlines(), 1)
             if self._RE.search(line)
@@ -207,9 +207,9 @@ def main() -> int:
     )
     issues = analyzer.analyze(paths)
     if not issues:
-        print("パターン検出による所見はありません。")
+        print("No findings from pattern detection.")
         return 0
-    print("| 場所 | ルール | 内容 | 計算量の目安 |\n|---|---|---|---|")
+    print("| Location | Rule | Details | Complexity |\n|---|---|---|---|")
     for i in issues:
         print(f"| {i.path}:{i.line} | {i.rule_id} | {i.message} | {i.complexity_hint} |")
     return 0

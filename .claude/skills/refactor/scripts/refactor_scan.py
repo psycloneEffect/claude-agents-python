@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""refactor 補助スクリプト: コードの臭いを検出しリファクタリング手法を提案する。"""
+"""refactor helper script: detects code smells and suggests refactoring techniques."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ FuncNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class SmellKind(Enum):
-    DUPLICATE = "重複コード"
-    LONG_FUNCTION = "長い関数"
-    LONG_PARAMS = "長い引数リスト"
-    LARGE_CLASS = "巨大なクラス"
+    DUPLICATE = "Duplicate code"
+    LONG_FUNCTION = "Long function"
+    LONG_PARAMS = "Long parameter list"
+    LARGE_CLASS = "Large class"
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ class SmellDetector(ABC):
 
 
 class _Normalizer(ast.NodeTransformer):
-    """識別子・定数を正規化し、構造だけを比較できるようにする。"""
+    """Normalizes identifiers and constants so that only the structure is compared."""
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         return ast.copy_location(ast.Name(id="_", ctx=node.ctx), node)
@@ -80,7 +80,7 @@ class DuplicateFunctionDetector(SmellDetector):
                 digest = hashlib.sha1(ast.dump(body).encode(), usedforsecurity=False).hexdigest()
                 buckets[digest].append(f"{mod.path}:{fn.lineno} {fn.name}")
         return [
-            Smell(SmellKind.DUPLICATE, locs[0], "構造が同一: " + ", ".join(locs[1:]))
+            Smell(SmellKind.DUPLICATE, locs[0], "Same structure as: " + ", ".join(locs[1:]))
             for locs in buckets.values()
             if len(locs) > 1
         ]
@@ -98,7 +98,7 @@ class LongFunctionDetector(SmellDetector):
                 if n > self.max_lines:
                     out.append(
                         Smell(
-                            SmellKind.LONG_FUNCTION, f"{mod.path}:{fn.lineno} {fn.name}", f"{n} 行"
+                            SmellKind.LONG_FUNCTION, f"{mod.path}:{fn.lineno} {fn.name}", f"{n} lines"
                         )
                     )
         return out
@@ -123,7 +123,7 @@ class LongParameterListDetector(SmellDetector):
                         Smell(
                             SmellKind.LONG_PARAMS,
                             f"{mod.path}:{fn.lineno} {fn.name}",
-                            f"{len(names)} 個: {', '.join(names)}",
+                            f"{len(names)} parameters: {', '.join(names)}",
                         )
                     )
         return out
@@ -154,7 +154,7 @@ class LargeClassDetector(SmellDetector):
                         Smell(
                             SmellKind.LARGE_CLASS,
                             f"{mod.path}:{cls.lineno} {cls.name}",
-                            f"メソッド {len(methods)} / 属性 {len(attrs)}",
+                            f"{len(methods)} methods / {len(attrs)} attributes",
                         )
                     )
         return out
@@ -229,9 +229,9 @@ def main() -> int:
     )
     results = advisor.advise(load_modules(args.target))
     if not results:
-        print("検出された臭いはありません。")
+        print("No smells were found.")
         return 0
-    print("| 臭い | 場所 | 詳細 | 候補手法 |\n|---|---|---|---|")
+    print("| Smell | Location | Details | Candidate techniques |\n|---|---|---|---|")
     for smell, techniques in results:
         print(
             f"| {smell.kind.value} | {smell.location} | {smell.detail} | {' / '.join(techniques)} |"

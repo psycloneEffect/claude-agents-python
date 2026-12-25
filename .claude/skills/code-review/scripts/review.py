@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""code-review 補助スクリプト: Python ソースを静的解析し所見を Markdown で出力する。"""
+"""code-review helper script: statically analyzes Python source and prints findings as Markdown."""
 
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ class Severity(Enum):
 
 
 class Category(Enum):
-    READABILITY = "可読性"
-    SECURITY = "セキュリティ"
-    PERFORMANCE = "パフォーマンス"
+    READABILITY = "Readability"
+    SECURITY = "Security"
+    PERFORMANCE = "Performance"
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class LongFunctionRule(Rule):
                         self._finding(
                             src,
                             node.lineno,
-                            f"関数 `{node.name}` が {length} 行（上限 {self.max_lines}）。分割を検討",
+                            f"Function `{node.name}` is {length} lines long (limit {self.max_lines}). Consider splitting it",
                         )
                     )
         return out
@@ -108,7 +108,7 @@ class DeepNestingRule(Rule):
                     self._finding(
                         src,
                         child.lineno,
-                        f"ネストが {d} 段（上限 {self.max_depth}）。早期 return を検討",
+                        f"Nesting is {d} levels deep (limit {self.max_depth}). Consider early returns",
                     )
                 )
                 continue
@@ -123,7 +123,7 @@ class HardcodedSecretRule(Rule):
 
     def check(self, src: SourceFile) -> list[Finding]:
         return [
-            self._finding(src, no, "秘密情報のハードコードの疑い。環境変数か Secret Manager へ")
+            self._finding(src, no, "Possible hard-coded secret. Move it to an environment variable or a secret manager")
             for no, line in enumerate(src.text.splitlines(), 1)
             if self._PATTERN.search(line)
         ]
@@ -141,7 +141,7 @@ class NestedLoopRule(Rule):
                     if inner is not outer and isinstance(inner, self._LOOPS):
                         out.append(
                             self._finding(
-                                src, inner.lineno, "多重ループ。dict/set による O(n) 化を検討"
+                                src, inner.lineno, "Nested loops. Consider a dict/set to make this O(n)"
                             )
                         )
                         break
@@ -169,8 +169,8 @@ class CodeReviewer:
 class MarkdownReporter:
     def render(self, findings: list[Finding]) -> str:
         if not findings:
-            return "機械的に検出された所見はありません。"
-        rows = ["| 重大度 | 観点 | 場所 | ルール | 内容 |", "|---|---|---|---|---|"]
+            return "No findings were detected mechanically."
+        rows = ["| Severity | Aspect | Location | Rule | Details |", "|---|---|---|---|---|"]
         rows += [
             f"| {f.severity.value} | {f.category.value} | {f.path}:{f.line} | {f.rule_id} | {f.message} |"
             for f in findings

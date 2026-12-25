@@ -1,27 +1,27 @@
 ---
 name: refactor
-description: 重複排除・関数分割・責務整理などのリファクタリングを提案する。「リファクタして」「整理して」「/refactor」で使用。
+description: Proposes refactorings such as removing duplication, splitting functions and reorganizing responsibilities. Use for "refactor this", "clean this up" or "/refactor".
 metadata:
   version: "1.0.0"
 ---
 
 # refactor
 
-## 概要
-コードの臭い（重複コード、長い関数、長い引数リスト、巨大クラス）を検出し、Martin Fowler のリファクタリングカタログに対応する手法で改善案を提示する。外部から見た振る舞いを変えないことを最優先とし、テストで担保できない変更は提案に留める。
+## Overview
+Detects code smells (duplicated code, long functions, long parameter lists, large classes) and proposes improvements using the matching techniques from Martin Fowler's refactoring catalog. Preserving outward behavior comes first; changes that tests can't protect stay as proposals.
 
-## 使うタイミング
-- 機能追加前の下準備、レビューで「読みにくい」と指摘されたとき
-- `/refactor <パス>`
+## When to use
+- Preparing code before adding a feature, or after a review called it "hard to read"
+- `/refactor <path>`
 
-## 手順
-1. 対象にテストがあるか確認する。ない場合は先に `test-gen` で特性テスト（現状の振る舞いを固定するテスト）を作るよう提案する。
-2. 下記スクリプトを `scripts/refactor_scan.py` として実行し、臭いを検出する。
-3. Claude が優先度を付ける（変更頻度が高い・バグが多い箇所を優先）。
-4. 1 つの提案 = 1 つの手法 = 1 コミットの粒度で、Before/After のコードを示す。
-5. ユーザーの承認後に適用し、テストを実行する。複数の手法を一度に適用しない。
+## Steps
+1. Check whether the target has tests. If not, first propose characterization tests (tests that pin down current behavior) with `test-gen`.
+2. Run the script below as `scripts/refactor_scan.py` to detect smells.
+3. Claude sets priorities (code that changes often or has many bugs comes first).
+4. One proposal = one technique = one commit. Show Before / After code.
+5. Apply it after the user approves, and run the tests. Don't apply several techniques at once.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class Smell {+kind +location +detail}
@@ -34,13 +34,13 @@ classDiagram
     RefactorAdvisor o-- SmellDetector
     RefactorAdvisor --> RefactoringCatalog
 ```
-- 検出（`SmellDetector`）と処方（`RefactoringCatalog`）を分離。カタログはデータとして保持し、チーム独自の手法を追加しやすくする。
-- 重複検出は識別子を正規化した AST のハッシュで比較する（変数名だけ違うコピペも検出）。
+- Detection (`SmellDetector`) and remedies (`RefactoringCatalog`) are separate. The catalog is kept as data, so team-specific techniques are easy to add.
+- Duplicates are found by comparing hashes of ASTs with normalized identifiers (this also catches copies that differ only in variable names).
 
-## 実装（補助スクリプト: scripts/refactor_scan.py）
+## Implementation (helper script: scripts/refactor_scan.py)
 ```python
 #!/usr/bin/env python3
-"""refactor 補助スクリプト: コードの臭いを検出しリファクタリング手法を提案する。"""
+"""refactor helper script: detects code smells and suggests refactoring techniques."""
 
 from __future__ import annotations
 
@@ -59,10 +59,10 @@ FuncNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class SmellKind(Enum):
-    DUPLICATE = "重複コード"
-    LONG_FUNCTION = "長い関数"
-    LONG_PARAMS = "長い引数リスト"
-    LARGE_CLASS = "巨大なクラス"
+    DUPLICATE = "Duplicate code"
+    LONG_FUNCTION = "Long function"
+    LONG_PARAMS = "Long parameter list"
+    LARGE_CLASS = "Large class"
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ class SmellDetector(ABC):
 
 
 class _Normalizer(ast.NodeTransformer):
-    """識別子・定数を正規化し、構造だけを比較できるようにする。"""
+    """Normalizes identifiers and constants so that only the structure is compared."""
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         return ast.copy_location(ast.Name(id="_", ctx=node.ctx), node)
@@ -121,7 +121,7 @@ class DuplicateFunctionDetector(SmellDetector):
                 digest = hashlib.sha1(ast.dump(body).encode(), usedforsecurity=False).hexdigest()
                 buckets[digest].append(f"{mod.path}:{fn.lineno} {fn.name}")
         return [
-            Smell(SmellKind.DUPLICATE, locs[0], "構造が同一: " + ", ".join(locs[1:]))
+            Smell(SmellKind.DUPLICATE, locs[0], "Same structure as: " + ", ".join(locs[1:]))
             for locs in buckets.values()
             if len(locs) > 1
         ]
@@ -139,7 +139,7 @@ class LongFunctionDetector(SmellDetector):
                 if n > self.max_lines:
                     out.append(
                         Smell(
-                            SmellKind.LONG_FUNCTION, f"{mod.path}:{fn.lineno} {fn.name}", f"{n} 行"
+                            SmellKind.LONG_FUNCTION, f"{mod.path}:{fn.lineno} {fn.name}", f"{n} lines"
                         )
                     )
         return out
@@ -164,7 +164,7 @@ class LongParameterListDetector(SmellDetector):
                         Smell(
                             SmellKind.LONG_PARAMS,
                             f"{mod.path}:{fn.lineno} {fn.name}",
-                            f"{len(names)} 個: {', '.join(names)}",
+                            f"{len(names)} parameters: {', '.join(names)}",
                         )
                     )
         return out
@@ -195,7 +195,7 @@ class LargeClassDetector(SmellDetector):
                         Smell(
                             SmellKind.LARGE_CLASS,
                             f"{mod.path}:{cls.lineno} {cls.name}",
-                            f"メソッド {len(methods)} / 属性 {len(attrs)}",
+                            f"{len(methods)} methods / {len(attrs)} attributes",
                         )
                     )
         return out
@@ -270,9 +270,9 @@ def main() -> int:
     )
     results = advisor.advise(load_modules(args.target))
     if not results:
-        print("検出された臭いはありません。")
+        print("No smells were found.")
         return 0
-    print("| 臭い | 場所 | 詳細 | 候補手法 |\n|---|---|---|---|")
+    print("| Smell | Location | Details | Candidate techniques |\n|---|---|---|---|")
     for smell, techniques in results:
         print(
             f"| {smell.kind.value} | {smell.location} | {smell.detail} | {' / '.join(techniques)} |"
@@ -284,26 +284,26 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## リファクタリング提案
-### 1. <手法名>: <対象>
-- 臭い / 理由
-- Before / After（コード）
-- 振る舞いを担保するテスト
-- リスク
+## Refactoring proposals
+### 1. <technique>: <target>
+- Smell / reason
+- Before / After (code)
+- Tests that protect the behavior
+- Risks
 ```
 
-## 制約・注意
-- 閾値（40 行・5 引数など）は目安。チーム規約があれば上書きする。
-- 公開 API のシグネチャ変更は破壊的変更。呼び出し側への影響を必ず併記する。
-- Python 3.10 以上が必要（`X | Y` 型エイリアスと `usedforsecurity` 引数を使用）。
+## Constraints and notes
+- Thresholds (40 lines, 5 parameters, etc.) are guidelines. Override them if the team has its own.
+- Changing the signature of a public API is a breaking change. Always state the impact on callers.
+- Requires Python 3.10 or later (uses `X | Y` type aliases and the `usedforsecurity` argument).
 
-## バージョン管理（SemVer）
-- MAJOR: 出力形式・閾値デフォルトの非互換変更
-- MINOR: Detector・カタログ項目の追加
-- PATCH: 検出ロジックの修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the output format or default thresholds
+- MINOR: new detectors or catalog entries
+- PATCH: fixes to detection logic
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

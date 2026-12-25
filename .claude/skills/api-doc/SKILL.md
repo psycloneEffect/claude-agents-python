@@ -1,28 +1,28 @@
 ---
 name: api-doc
-description: ルーティング定義からエンドポイントを抽出し OpenAPI 仕様書のドラフトを生成する。「API 仕様書を作って」「OpenAPI 生成」「/api-doc」で使用。
+description: Extracts endpoints from route definitions and generates a draft OpenAPI spec. Use for "write the API spec", "generate OpenAPI" or "/api-doc".
 metadata:
   version: "1.0.0"
 ---
 
 # api-doc
 
-## 概要
-FastAPI / Flask / Express のルーティング定義からメソッド・パス・パスパラメータを抽出し、OpenAPI 3.1 のドラフト（JSON）を生成する。リクエスト/レスポンススキーマ、説明文、エラーレスポンスは Claude がハンドラ実装を読んで補完する。
+## Overview
+Extracts methods, paths and path parameters from FastAPI / Flask / Express route definitions and generates a draft OpenAPI 3.1 spec (JSON). Claude reads the handlers and fills in request / response schemas, descriptions and error responses.
 
-## 使うタイミング
-- API 仕様書がない既存サービスの文書化、フロントエンドとの I/F 合意
-- `/api-doc [パス] [--title "Service API"]`
+## When to use
+- Documenting an existing service that has no API spec, agreeing on the interface with the frontend
+- `/api-doc [path] [--title "Service API"]`
 
-## 手順
-1. フレームワークが OpenAPI を自動生成できる場合（FastAPI の `/openapi.json` 等）はそれを優先し、本スキルは補完に使う。
-2. 下記スクリプトを `scripts/api_doc.py` として実行し、ドラフトを得る。
-3. Claude が各オペレーションについてハンドラを読み、以下を補完する。
-   - `requestBody` / `responses` のスキーマ（Pydantic・Zod・型定義から）
-   - 認証要否（`security`）、エラーレスポンス（400/401/403/404/422/500）
-4. 生成物を `openapi.json`（または YAML 変換）として保存し、未確定項目を一覧で報告する。
+## Steps
+1. If the framework can generate OpenAPI itself (such as FastAPI's `/openapi.json`), prefer that and use this skill to fill the gaps.
+2. Run the script below as `scripts/api_doc.py` to get a draft.
+3. For each operation, Claude reads the handler and fills in the following.
+   - `requestBody` / `responses` schemas (from Pydantic, Zod or type definitions)
+   - Whether authentication is required (`security`), and error responses (400/401/403/404/422/500)
+4. Save the result as `openapi.json` (or convert it to YAML) and report a list of open items.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class Endpoint {+method +path +handler +source +line}
@@ -34,13 +34,13 @@ classDiagram
     ApiDocGenerator o-- RouteExtractor
     ApiDocGenerator --> OpenApiBuilder
 ```
-- 各 Extractor が自フレームワークのパス表記（`{id}` / `<int:id>` / `:id`）を OpenAPI 表記へ正規化する（**Template Method**: `normalize`）。
-- `OpenApiBuilder` は**Builder パターン**で段階的に仕様書を組み立てる。
+- Each extractor normalizes its framework's path notation (`{id}` / `<int:id>` / `:id`) to OpenAPI notation (**Template Method**: `normalize`).
+- `OpenApiBuilder` assembles the spec step by step with the **Builder pattern**.
 
-## 実装（補助スクリプト: scripts/api_doc.py）
+## Implementation (helper script: scripts/api_doc.py)
 ```python
 #!/usr/bin/env python3
-"""api-doc 補助スクリプト: ルーティング定義から OpenAPI 3.1 ドラフトを生成する。"""
+"""api-doc helper script: generates an OpenAPI 3.1 draft from route definitions."""
 
 from __future__ import annotations
 
@@ -234,7 +234,7 @@ def main() -> int:
     for ep in endpoints:
         builder.add(ep)
     print(json.dumps(builder.build(), ensure_ascii=False, indent=2))
-    print(f"抽出エンドポイント数: {len(endpoints)}", file=sys.stderr)
+    print(f"Endpoints found: {len(endpoints)}", file=sys.stderr)
     return 0
 
 
@@ -242,20 +242,20 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-- `openapi.json`（OpenAPI 3.1.0）
-- Markdown で「エンドポイント一覧」「スキーマ未確定の項目」「認証要否が不明な項目」
+## Output format
+- `openapi.json` (OpenAPI 3.1.0)
+- In Markdown: "Endpoints", "Items with unsettled schemas" and "Items where authentication requirements are unclear"
 
-## 制約・注意
-- ルーター接頭辞（`APIRouter(prefix=...)`、`app.use('/api', router)`）は v1.0.0 では解決しない。Claude が手動で付与する。
-- 動的に登録されるルートは検出不可。
-- パスパラメータの型は一律 `string`。実装に合わせて Claude が修正する。
+## Constraints and notes
+- v1.0.0 doesn't resolve router prefixes (`APIRouter(prefix=...)`, `app.use('/api', router)`). Claude adds them by hand.
+- Dynamically registered routes can't be detected.
+- Path parameters are always typed as `string`. Claude corrects them to match the implementation.
 
-## バージョン管理（SemVer）
-- MAJOR: 出力する OpenAPI バージョンの変更、CLI の非互換変更
-- MINOR: フレームワーク対応の追加、prefix 解決などの機能追加
-- PATCH: 抽出の不具合修正
+## Versioning (SemVer)
+- MAJOR: changing the OpenAPI version produced; incompatible CLI changes
+- MINOR: support for more frameworks, new features such as prefix resolution
+- PATCH: extraction fixes
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

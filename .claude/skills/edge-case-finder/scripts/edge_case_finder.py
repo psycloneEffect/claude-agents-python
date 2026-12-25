@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""edge-case-finder 補助スクリプト: 型ヒントから境界値・異常値を列挙する。"""
+"""edge-case-finder helper script: lists boundary and invalid values from type hints."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ __version__ = "1.0.0"
 @dataclass(frozen=True)
 class EdgeCase:
     label: str
-    value: str  # Python 式として埋め込める文字列
-    category: str  # 境界値 / 異常値 / 特殊値
+    value: str  # String that can be embedded as a Python expression
+    category: str  # boundary / invalid / special
 
 
 @dataclass(frozen=True)
@@ -54,12 +54,12 @@ class IntProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("ゼロ", "0", "境界値"),
-            EdgeCase("1", "1", "境界値"),
-            EdgeCase("負数", "-1", "境界値"),
-            EdgeCase("32bit 上限", "2**31 - 1", "境界値"),
-            EdgeCase("32bit 上限超過", "2**31", "境界値"),
-            EdgeCase("64bit 下限", "-(2**63)", "境界値"),
+            EdgeCase("zero", "0", "boundary"),
+            EdgeCase("1", "1", "boundary"),
+            EdgeCase("negative", "-1", "boundary"),
+            EdgeCase("32-bit maximum", "2**31 - 1", "boundary"),
+            EdgeCase("above the 32-bit maximum", "2**31", "boundary"),
+            EdgeCase("64-bit minimum", "-(2**63)", "boundary"),
         ]
 
 
@@ -68,12 +68,12 @@ class FloatProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("ゼロ", "0.0", "境界値"),
-            EdgeCase("負のゼロ", "-0.0", "特殊値"),
-            EdgeCase("NaN", "float('nan')", "特殊値"),
-            EdgeCase("無限大", "float('inf')", "特殊値"),
-            EdgeCase("丸め誤差", "0.1 + 0.2", "特殊値"),
-            EdgeCase("極小値", "5e-324", "境界値"),
+            EdgeCase("zero", "0.0", "boundary"),
+            EdgeCase("negative zero", "-0.0", "special"),
+            EdgeCase("NaN", "float('nan')", "special"),
+            EdgeCase("infinity", "float('inf')", "special"),
+            EdgeCase("rounding error", "0.1 + 0.2", "special"),
+            EdgeCase("smallest value", "5e-324", "boundary"),
         ]
 
 
@@ -82,13 +82,13 @@ class StrProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("空文字", "''", "境界値"),
-            EdgeCase("空白のみ", "'   '", "異常値"),
-            EdgeCase("マルチバイト", "'日本語'", "特殊値"),
-            EdgeCase("絵文字(サロゲート)", "'👨‍👩‍👧'", "特殊値"),
-            EdgeCase("超長文字列", "'a' * 10_000", "境界値"),
-            EdgeCase("制御文字", "'a\\x00b'", "異常値"),
-            EdgeCase("インジェクション文字列", '"\' OR 1=1 --"', "異常値"),
+            EdgeCase("empty string", "''", "boundary"),
+            EdgeCase("whitespace only", "'   '", "invalid"),
+            EdgeCase("multibyte", "'日本語'", "special"),
+            EdgeCase("emoji (surrogates)", "'👨‍👩‍👧'", "special"),
+            EdgeCase("very long string", "'a' * 10_000", "boundary"),
+            EdgeCase("control character", "'a\\x00b'", "invalid"),
+            EdgeCase("injection string", '"\' OR 1=1 --"', "invalid"),
         ]
 
 
@@ -96,7 +96,7 @@ class BoolProvider(EdgeCaseProvider):
     type_names = frozenset({"bool"})
 
     def cases(self) -> list[EdgeCase]:
-        return [EdgeCase("True", "True", "境界値"), EdgeCase("False", "False", "境界値")]
+        return [EdgeCase("True", "True", "boundary"), EdgeCase("False", "False", "boundary")]
 
 
 class CollectionProvider(EdgeCaseProvider):
@@ -104,10 +104,10 @@ class CollectionProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("空", "[]", "境界値"),
-            EdgeCase("要素 1 件", "[x]", "境界値"),
-            EdgeCase("重複要素", "[x, x]", "特殊値"),
-            EdgeCase("大量要素", "[x] * 100_000", "境界値"),
+            EdgeCase("empty", "[]", "boundary"),
+            EdgeCase("one element", "[x]", "boundary"),
+            EdgeCase("duplicate elements", "[x, x]", "special"),
+            EdgeCase("many elements", "[x] * 100_000", "boundary"),
         ]
 
 
@@ -142,9 +142,9 @@ class EdgeCaseFinder:
 
     def for_param(self, param: ParamSpec) -> list[EdgeCase]:
         provider = self.registry.resolve(param.base_type)
-        cases = provider.cases() if provider else [EdgeCase("型不明: 要手動検討", "...", "異常値")]
+        cases = provider.cases() if provider else [EdgeCase("unknown type: consider manually", "...", "invalid")]
         if param.optional:
-            cases = [EdgeCase("None", "None", "特殊値"), *cases]
+            cases = [EdgeCase("None", "None", "special"), *cases]
         return cases
 
     def for_function(
@@ -162,7 +162,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("function", nargs="?")
-    parser.add_argument("--pytest", action="store_true", help="parametrize 形式で出力")
+    parser.add_argument("--pytest", action="store_true", help="print in parametrize format")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     tree = ast.parse(args.source.read_text(encoding="utf-8"))
@@ -178,7 +178,7 @@ def main() -> int:
                 rows = ",\n    ".join(f"pytest.param({c.value}, id={c.label!r})" for c in cases)
                 print(f'@pytest.mark.parametrize("{param}", [\n    {rows},\n])')
             else:
-                print(f"\n### 引数 `{param}`\n| 分類 | ケース | 値 |\n|---|---|---|")
+                print(f"\n### Parameter `{param}`\n| Category | Case | Value |\n|---|---|---|")
                 print("\n".join(f"| {c.category} | {c.label} | `{c.value}` |" for c in cases))
     return 0
 

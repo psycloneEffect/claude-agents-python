@@ -1,123 +1,130 @@
 # claude-agents-python
 
-Python個人開発向けの Claude Code サブエージェント定義集です。実装・テスト・レビュー・ドキュメントといった役割を7体のサブエージェントに分担させ、人間はOrchestrator（指揮役）として判断だけに専念できるようにします。
+Subagents and skills for Claude Code, built for solo Python development. Seven subagents split the work into roles (implementation, tests, review, documentation), so you can act as the orchestrator and only make the decisions.
 
-役割ごとの設計意図や運用サイクルは [SETUP.md](./SETUP.md) を参照してください。このREADMEは導入手順に絞っています。
+The design rationale and the day-to-day workflow are in [SETUP.md](./SETUP.md). This README covers installation. For JavaScript / TypeScript, see [claude-agents-javascript](https://github.com/psycloneEffect/claude-agents-javascript).
 
 ---
 
-## 前提条件
+## Requirements
 
-| 項目 | 内容 |
+| Item | Details |
 | --- | --- |
-| Claude Code | インストール済みであること（デスクトップアプリのCodeタブ、またはCLI） |
-| 認証 | Claude サブスクリプション、または `ANTHROPIC_API_KEY` |
-| 対象プロジェクト | Python。`git` 管理下だとレビュー系が本領を発揮します |
+| Claude Code | Installed (the Code tab of the desktop app, or the CLI) |
+| Authentication | A Claude subscription or `ANTHROPIC_API_KEY` |
+| Python | 3.10 or later (used by the skills' helper scripts; no packages to install) |
+| Target project | Python. The review skills work best in a `git` repository |
 
-APIキーで使う場合は、シェルの設定ファイルに以下を追加します。
+To use an API key, add this to your shell's configuration file:
 
 ```bash
 export ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
-サブエージェントを並列で回すとトークン消費がまとまって増えます。常用するならサブスクリプション認証のほうがコストは読みやすくなります。
+Running several subagents in parallel uses noticeably more tokens. For regular use, a subscription makes the cost easier to predict.
 
 ---
 
-## インストール
+## Installation
 
-### 手順1. 定義ファイルを配置する
+### 1. Copy the definitions
 
-配置先は2択です。両方に同名のファイルがある場合はプロジェクト側が優先されます。
+There are two places to put them. If both contain a file with the same name, the project's copy takes precedence.
 
-**A. 全プロジェクトで使う（個人用）**
-
-```bash
-mkdir -p ~/.claude/agents
-cp agents/*.md ~/.claude/agents/
-```
-
-**B. 特定プロジェクトだけで使う（gitで共有可能）**
+**A. For all projects (personal)**
 
 ```bash
-cd /path/to/your-project
-mkdir -p .claude/agents
-cp /path/to/claude-agents-python/agents/*.md .claude/agents/
+mkdir -p ~/.claude/agents ~/.claude/skills
+cp /path/to/claude-agents-python/.claude/agents/*.md ~/.claude/agents/
+cp -r /path/to/claude-agents-python/.claude/skills/. ~/.claude/skills/
 ```
 
-まずはAで入れて、プロジェクト固有の調整が必要になったらBに複製する流れが扱いやすいです。
-
-### 手順2. CLAUDE.md を置く
-
-プロジェクトルートに配置します。**このファイルは（組み込みの Explore と Plan を除く）全サブエージェントに読み込まれるため、共通規約はここに一元化します。**
+**B. For one project (can be shared through git)**
 
 ```bash
 cd /path/to/your-project
-cp /path/to/claude-agents-python/CLAUDE.md.template ./CLAUDE.md
+mkdir -p .claude/agents .claude/skills
+cp /path/to/claude-agents-python/.claude/agents/*.md .claude/agents/
+cp -r /path/to/claude-agents-python/.claude/skills/. .claude/skills/
 ```
 
-コピーしたら中身を自分の環境に合わせて編集してください（後述の「環境に合わせる」を参照）。
+An easy way to work is to start with A, and copy to B once a project needs its own adjustments.
 
-### 手順3. Claude Code を再起動する
+Don't copy `.claude/agent-memory/`. It holds notes the agents took while working on another project.
 
-**`agents` ディレクトリを新規に作った場合、再起動が必須です。** 起動時に存在しなかったディレクトリは監視対象に入らず、そのセッションでは認識されません。
+### 2. Add CLAUDE.md
 
-既存の `agents` ディレクトリへのファイル追加・編集であれば、数秒で自動的に反映されます。
+Put it at the project root. **This file is loaded into every subagent (except the built-in Explore and Plan), so keep shared conventions here.** If you already have a `CLAUDE.md`, copy over only the sections you need.
 
-### 手順4. 動作確認
-
-プロジェクトディレクトリで Claude Code を起動し、入力欄に `@` を打ちます。補完候補に `agent-librarian`、`agent-implementer` などが並べば認識されています。
-
-実際に1体呼んで確かめます。
-
+```bash
+cd /path/to/your-project
+cp -n /path/to/claude-agents-python/CLAUDE.md.template ./CLAUDE.md
 ```
-@agent-test-runner テストを回して結果を教えて
+
+Then edit it to match your environment (see [Adapting to your environment](#adapting-to-your-environment)).
+
+### 3. Restart Claude Code
+
+**You must restart if you just created the `agents` or `skills` directory.** Directories that didn't exist at startup aren't watched, so that session won't pick them up.
+
+Files added to or edited in an existing directory are picked up automatically within a few seconds.
+
+### 4. Check the setup
+
+Start Claude Code in the project and type `@` in the input box. If `agent-librarian`, `agent-implementer` and so on appear in the suggestions, they have been picked up.
+
+Call one to confirm:
+
+```text
+@agent-test-runner Run the tests and tell me the result.
 ```
 
 ---
 
-## 環境に合わせる
+## Adapting to your environment
 
-配置したままでも動きますが、以下2箇所は実環境に合わせてください。ここがズレていると、エージェントが存在しないコマンドを叩こうとします。
+The definitions work as they are, but align these two places with your environment. Otherwise the agents will try to run commands that don't exist.
 
-### 1. `CLAUDE.md` のツールチェイン
+### 1. The toolchain in `CLAUDE.md`
 
-テンプレートは **uv + ruff + mypy + pytest** を前提にしています。異なる場合は書き換えてください。
+The template assumes **uv + ruff + mypy + pytest**. Change it if yours differs.
 
-| 前提 | 使っていなければ差し替える |
+| Assumed | Replace with, if you use something else |
 | --- | --- |
-| `uv run <cmd>` | `poetry run` / `python -m` / 素の実行 |
+| `uv run <cmd>` | `poetry run` / `python -m` / running it directly |
 | `ruff check` / `ruff format` | `black` + `flake8` + `isort` |
 | `mypy .` | `pyright` |
-| `pytest -q` | `nox` / `tox` 経由のコマンド |
+| `pytest -q` | Commands through `nox` / `tox` |
 
-Pythonの下限バージョン、`src/` レイアウトかフラットかも実態に合わせます。
+Also set the minimum Python version, and whether you use a `src/` or a flat layout.
 
-### 2. `agents/implementer.md` の「実装後に必ずやること」
+### 2. "Always do after implementing" in `.claude/agents/implementer.md`
 
-CLAUDE.md と同じコマンドに揃えます。ここだけ古いままだと、実装後の検証が空振りします。
+Use the same commands as in CLAUDE.md. If only this part is out of date, the checks after implementation do nothing.
 
-### 任意の調整
+### Optional tuning
 
-- **`agents/documenter.md`** — docstringをNumPyスタイルで統一しているなら、テンプレート部分を差し替える
-- **`agents/test-runner.md`** — nox / tox 経由でテストしているなら、その実行コマンドを明記する
-- **各ファイルの `model:`** — コストを抑えたい場合は下げる（次項）
+- **`.claude/agents/documenter.md`**: if your docstrings use NumPy style, replace the template
+- **`.claude/agents/test-runner.md`**: if you test through nox / tox, state the command to run
+- **`.claude/skills/code-review/checklist.md`**: add your own conventions to §4 and §5
+- **`model:` in each agent**: lower it to save cost (see the next section)
 
 ---
 
-## モデルとコストの設定
+## Models and cost
 
-各定義には役割に応じたモデルを指定してあります。
+Each definition sets a model suited to its role.
 
-| エージェント | モデル | 理由 |
-| --- | --- | --- |
-| `debugger` / `reviewer` | opus | 判断の質が成果を左右する |
-| `implementer` / `test-author` / `librarian` / `documenter` | sonnet | 手順が明確 |
-| `test-runner` | haiku | 出力を要約するだけ |
+| Agent | Model | Effort | Why |
+| --- | --- | --- | --- |
+| `debugger` / `reviewer` | sonnet | high | Judgment quality decides the outcome |
+| `implementer` / `test-author` / `librarian` | sonnet | medium | The steps are well defined |
+| `documenter` | sonnet | low | It transcribes facts from the code |
+| `test-runner` | haiku | default | It only summarizes output |
 
-メインセッションはOpusで走らせ、そこで指揮に専念する想定です。
+The main session is meant to run on Opus, and that is where you direct the work. To get better results from `debugger` and `reviewer`, change `model:` to `opus` in those two.
 
-一括で下げたい場合は `~/.claude/settings.json` に置きます。
+To change the model for all subagents at once, use `~/.claude/settings.json`:
 
 ```json
 {
@@ -128,96 +135,106 @@ CLAUDE.md と同じコマンドに揃えます。ここだけ古いままだと�
 }
 ```
 
-`FORCE` を立てると各定義の `model:` 指定は無視され、すべて上書きされます。定義側の指定を活かしたい場合は `FORCE` を外してください。
+With `FORCE` set, the `model:` in each definition is ignored and overridden. Leave `FORCE` out to keep the settings in the definitions.
 
 ---
 
-## 基本の使い方
+## Usage
 
-`@` で明示的に指名するのがOrchestratorの基本動作です。エージェント名を自然言語で言うだけだと、委譲するかどうかはClaudeの判断に委ねられ、指揮権が曖昧になります。
+### Agents
 
-```
-@agent-implementer 承認した方針で実装して
-@agent-reviewer 今回の変更をレビューして
-```
+As the orchestrator, name the agent you want with `@`. If you only mention an agent in plain language, Claude decides whether to delegate, and it's no longer clear who is in charge.
 
-独立した作業は並列化できます。
-
-```
-認証・DB・API の3モジュールを、それぞれ別のサブエージェントで並列に調査して
+```text
+@agent-implementer Implement the plan I approved.
+@agent-reviewer Review these changes.
 ```
 
-一連の流れは [SETUP.md](./SETUP.md) の「1サイクルの回し方」にまとめてあります。
+Independent work can run in parallel:
+
+```text
+Investigate the auth, database and API modules in parallel, one subagent each.
+```
+
+The full cycle is described under "One development cycle" in [SETUP.md](./SETUP.md).
+
+### Skills
+
+Call a skill directly with `/skill-name`, such as `/code-review src`. If you're not sure which to use, ask `/dev-skills`: it picks the right one of the 20 child skills or runs several in sequence.
 
 ---
 
-## トラブルシューティング
+## Troubleshooting
 
-**エージェントが `@` 補完に出てこない**
-`agents` ディレクトリを新規作成した直後です。Claude Code を再起動してください。ファイルの配置先（`~/.claude/agents/` または `<project>/.claude/agents/`）と、フロントマターの `---` が正しく閉じているかも確認します。
+**Agents don't appear when typing `@`**
+This happens right after creating the `agents` directory. Restart Claude Code. Also check that the files are in the right place (`~/.claude/agents/` or `<project>/.claude/agents/`) and that the front matter is closed with `---`.
 
-**意図したエージェントに委譲されない**
-`description` が委譲判断の材料です。「いつ使うか」を具体的に書き、積極的に使ってほしいものには「〜のときに積極的に使う」といった表現を入れます。確実に指名したい場合は `@` を使ってください。
+**Work isn't delegated to the agent you expected**
+Claude decides from the `description`. State specifically when to use the agent, and add wording such as "Use proactively when ..." for agents you want used often. To be certain, name the agent with `@`.
 
-**起動時に description が長すぎると警告が出る**
-全エージェントの `description` 合計が15,000トークンを超えています。詳細は本文側に移し、`description` は「いつ使うか」の1〜2文に絞ってください。
+**A warning at startup says the descriptions are too long**
+The `description`s of all agents add up to more than 15,000 tokens. Move details into the body and keep each `description` to one or two sentences on when to use the agent.
 
-**サブエージェントが禁止したはずのファイルを触った**
-`tests/ を触らない` といった指示はプロンプトによる約束であり、100%の保証ではありません。確実に止めたい場合はフロントマターに `PreToolUse` フックを追加し、対象パスへの書き込みを終了コード2でブロックします（例は SETUP.md 参照）。まずはフックなしで運用し、実際に越境が起きた役割にだけ足すのが現実的です。
+**A subagent edited files it was told not to touch**
+Instructions such as "don't touch tests/" are promises made in the prompt, not guarantees. To enforce them, add a `PreToolUse` hook to the front matter that blocks writes to the target paths with exit code 2 (see SETUP.md for an example). Start without hooks, and add them only for roles that have actually overstepped.
 
-**トークン消費が想定より多い**
-サブエージェントの報告はメインの会話に返るため、詳細な報告を返すエージェントを大量に並列実行すると、節約したはずの文脈を結局消費します。並列は独立した調査に限り、同時実行は数体に抑えてください（上限はデフォルトで同時20体、ネスト3層）。
+**Token usage is higher than expected**
+Subagent reports are returned to the main conversation, so running many agents that return detailed reports uses up the context you meant to save. Limit parallel runs to independent research, and to a few agents at a time (the default limits are 20 at once and 3 levels of nesting).
 
-**サブエージェントが前提を知らない**
-非forkのサブエージェントは会話履歴を引き継がず、まっさらな文脈から始まります。必要な前提は依頼文に明示するか、恒久的なものは `CLAUDE.md` に書いてください。
+**A subagent doesn't know the context**
+Subagents that aren't forks don't inherit the conversation; they start with a clean context. Spell out what they need in your request, or put lasting context in `CLAUDE.md`.
 
 ---
 
-## 知見を蓄積させる
+## Building up project knowledge
 
-`reviewer` と `librarian` には `memory: project` を設定してあります。`.claude/agent-memory/<エージェント名>/` に知見が溜まり、会話をまたいで参照されます。
+`reviewer` and `librarian` are set to `memory: project`. What they learn is kept in `.claude/agent-memory/<agent-name>/` and used across conversations.
 
-gitにコミットすれば、マシンを変えても引き継がれます。
+Commit the folder to carry it across machines.
 
 ```bash
 git add .claude/agent-memory
 ```
 
-作業の区切りで明示的に促すと定着が早くなります。
+Asking them explicitly at the end of a piece of work helps it build up faster:
 
-```
-@agent-reviewer 今回分かったプロジェクト固有のパターンをメモリに残して
+```text
+@agent-reviewer Record the project-specific patterns you found in your memory.
 ```
 
 ---
 
-## アンインストール
+## Uninstalling
+
+Agents and skills you added yourself are left in place. For a personal install, run this in `~` instead of the project.
 
 ```bash
-# 個人用
-rm ~/.claude/agents/{librarian,implementer,test-author,test-runner,debugger,reviewer,documenter}.md
-
-# プロジェクト用
-rm -rf .claude/agents
+rm .claude/agents/{librarian,implementer,test-author,test-runner,debugger,reviewer,documenter}.md
+rm -r .claude/skills/{dev-skills,code-review,security-check,perf-review,naming-review,test-gen,edge-case-finder,e2e-scenario,doc-gen,readme-update,changelog-writer,api-doc,refactor,type-strengthen,sql-optimize,deploy-checklist,rollback-guide,env-check,commit-msg,pr-description,task-breakdown}
 ```
 
-`CLAUDE.md` と `.claude/agent-memory/` は必要に応じて別途削除してください。
+This also deletes anything you added to the skills, such as in `checklist.md`. Remove `CLAUDE.md` and `.claude/agent-memory/` separately if you no longer need them.
 
 ---
 
-## ファイル構成
+## Repository layout
 
-```
+```text
 claude-agents-python/
-├── README.md              このファイル（導入手順）
-├── SETUP.md               設計意図と運用サイクル
-├── CLAUDE.md.template     プロジェクト規約のひな形
-└── agents/
-    ├── librarian.md       ライブラリ選定・API調査（読み取り専用）
-    ├── implementer.md     実装（tests/ は触らない）
-    ├── test-author.md     テスト作成（実装は触らない）
-    ├── test-runner.md     テスト実行と要約（読み取り専用）
-    ├── debugger.md        原因究明と最小修正
-    ├── reviewer.md        コードレビュー（読み取り専用）
-    └── documenter.md      docstring / README / CHANGELOG
+├── README.md              This file (installation)
+├── SETUP.md               Design rationale and workflow
+├── CLAUDE.md.template     Template for project conventions
+└── .claude/
+    ├── settings.json      Permission settings (Windows .venv paths; not needed for installation)
+    ├── agent-memory/      Notes from another project (don't copy)
+    ├── agents/
+    │   ├── librarian.md       Library selection and API research (writes no code)
+    │   ├── implementer.md     Implementation (doesn't touch tests/)
+    │   ├── test-author.md     Writes tests (doesn't touch implementation)
+    │   ├── test-runner.md     Runs tests and summarizes results (read-only)
+    │   ├── debugger.md        Root-cause analysis and minimal fixes
+    │   ├── reviewer.md        Code review (read-only)
+    │   └── documenter.md      Docstrings / README / CHANGELOG
+    └── skills/
+        └── <skill-name>/      SKILL.md and scripts/ (21 skills)
 ```

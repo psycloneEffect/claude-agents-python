@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rollback-guide 補助スクリプト: デプロイ方式を検出してロールバック手順書を生成する。"""
+"""rollback-guide helper script: detects the deployment method and generates a rollback runbook."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 __version__ = "1.0.0"
-FENCE = "`" * 3  # Markdown のコードフェンス（本ファイルのフェンスを壊さないよう文字列で生成）
+FENCE = "`" * 3  # Markdown code fence (built as a string so that it doesn't break this file's own fences)
 
 
 @dataclass(frozen=True)
@@ -42,22 +42,22 @@ class KubernetesStrategy(RollbackStrategy):
     def steps(self, version: str) -> list[Step]:
         return [
             Step(
-                "リビジョン履歴を確認",
+                "Check the revision history",
                 "kubectl rollout history deployment/<deployment> -n <namespace>",
             ),
             Step(
-                "直前のリビジョンへ戻す",
+                "Roll back to the previous revision",
                 "kubectl rollout undo deployment/<deployment> -n <namespace>",
-                f"特定リビジョンへは --to-revision=<rev>。Helm 管理なら helm rollback <release> <rev>（戻し先: {version}）",
+                f"For a specific revision use --to-revision=<rev>. If managed by Helm, use helm rollback <release> <rev> (roll back to: {version})",
             ),
             Step(
-                "ロールアウト完了を待つ",
+                "Wait for the rollout to finish",
                 "kubectl rollout status deployment/<deployment> -n <namespace> --timeout=5m",
             ),
             Step(
-                "稼働イメージを確認",
+                "Check the running image",
                 "kubectl get deployment/<deployment> -n <namespace> -o jsonpath='{.spec.template.spec.containers[*].image}'",
-                "GitOps（Argo CD 等）運用の場合、クラスタ直接変更は同期で巻き戻される。Git 側を revert する",
+                "With GitOps (Argo CD, etc.), direct changes to the cluster are undone by the next sync. Revert in Git instead",
             ),
         ]
 
@@ -71,34 +71,34 @@ class ComposeStrategy(RollbackStrategy):
     def steps(self, version: str) -> list[Step]:
         return [
             Step(
-                "戻し先イメージタグを指定",
+                "Set the image tag to roll back to",
                 f"export IMAGE_TAG={version}",
-                "compose ファイルがタグを変数参照している前提",
+                "Assumes that the compose file reads the tag from a variable",
             ),
-            Step("イメージ取得", "docker compose pull"),
-            Step("再作成して起動", "docker compose up -d --no-build"),
-            Step("状態確認", "docker compose ps && docker compose logs --tail=100"),
+            Step("Pull the image", "docker compose pull"),
+            Step("Recreate and start", "docker compose up -d --no-build"),
+            Step("Check the status", "docker compose ps && docker compose logs --tail=100"),
         ]
 
 
 class GitTagStrategy(RollbackStrategy):
-    label = "Git タグ + サーバー"
+    label = "Git tag + server"
 
     def detect(self, root: Path) -> bool:
         return (root / ".git").exists()
 
     def steps(self, version: str) -> list[Step]:
         return [
-            Step("戻し先タグを確認", f"git fetch --tags && git rev-parse {version}"),
+            Step("Check the tag to roll back to", f"git fetch --tags && git rev-parse {version}"),
             Step(
-                "戻し先をデプロイ",
-                f"<デプロイコマンド> --ref {version}",
-                "CI/CD のデプロイジョブを戻し先タグで再実行するのが望ましい（手作業のビルドを避ける）",
+                "Deploy the version to roll back to",
+                f"<deploy command> --ref {version}",
+                "Preferably rerun the CI/CD deployment job with that tag (avoid manual builds)",
             ),
             Step(
-                "恒久対応",
-                "git revert <問題のコミット>",
-                "main を revert して次回デプロイで再発しないようにする",
+                "Permanent fix",
+                "git revert <offending commit>",
+                "Revert on main so that the next deployment doesn't bring the problem back",
             ),
         ]
 
@@ -121,11 +121,11 @@ class AlembicRollback(MigrationRollback):
 
     def steps(self) -> list[Step]:
         return [
-            Step("現在のリビジョン確認", "alembic current"),
+            Step("Check the current revision", "alembic current"),
             Step(
-                "1 つ前へダウングレード",
+                "Downgrade by one revision",
                 "alembic downgrade -1",
-                "downgrade() が実装済みか事前に確認",
+                "Check beforehand that downgrade() is implemented",
             ),
         ]
 
@@ -138,11 +138,11 @@ class RailsRollback(MigrationRollback):
 
     def steps(self) -> list[Step]:
         return [
-            Step("マイグレーション状態確認", "bin/rails db:migrate:status"),
+            Step("Check the migration status", "bin/rails db:migrate:status"),
             Step(
-                "ロールバック",
+                "Roll back",
                 "bin/rails db:rollback STEP=<n>",
-                "irreversible なマイグレーションは不可",
+                "Not possible for irreversible migrations",
             ),
         ]
 
@@ -156,10 +156,10 @@ class PrismaRollback(MigrationRollback):
     def steps(self) -> list[Step]:
         return [
             Step(
-                "前方修正（ロールフォワード）を検討",
+                "Consider a fix going forward (roll-forward)",
                 None,
-                "Prisma Migrate は自動のダウンマイグレーションを持たない。逆 SQL を用意して適用後、"
-                "`prisma migrate resolve --rolled-back <migration>` で履歴を整合させる",
+                "Prisma Migrate has no automatic down migrations. Prepare and apply the reverse SQL, then "
+                "bring the history in line with `prisma migrate resolve --rolled-back <migration>`",
             )
         ]
 
@@ -188,30 +188,30 @@ class RollbackContext:
 class RunbookRenderer:
     def render(self, ctx: RollbackContext) -> str:
         out = [
-            f"# ロールバック手順書（戻し先: {ctx.version}）",
+            f"# Rollback runbook (roll back to: {ctx.version})",
             "",
-            f"- デプロイ方式: {ctx.strategy.label if ctx.strategy else '不明（要確認）'}",
-            f"- マイグレーション: {ctx.migration.label if ctx.migration else 'なし / 不明'}",
+            f"- Deployment method: {ctx.strategy.label if ctx.strategy else 'unknown (needs checking)'}",
+            f"- Migrations: {ctx.migration.label if ctx.migration else 'none / unknown'}",
             "",
-            "## 0. 判断基準",
-            "- [ ] エラーレート / レイテンシが閾値を超えている（閾値: <記入>）",
-            "- [ ] ロールフォワード（修正版デプロイ）より早く安全に戻せる",
-            "- [ ] 判断者: <記入>　実行者: <記入>　連絡先: <記入>",
+            "## 0. Decision criteria",
+            "- [ ] Error rate / latency is above the threshold (threshold: <fill in>)",
+            "- [ ] Rolling back is faster and safer than rolling forward (deploying a fix)",
+            "- [ ] Decided by: <fill in> / Carried out by: <fill in> / Contact: <fill in>",
         ]
         sections = []
         if ctx.migration:
             sections.append(
-                ("DB の切り戻し（アプリより先か後かを差分から判断）", ctx.migration.steps())
+                ("Roll back the DB (decide from the diff whether before or after the app)", ctx.migration.steps())
             )
         if ctx.strategy:
-            sections.append(("アプリケーションの切り戻し", ctx.strategy.steps(ctx.version)))
+            sections.append(("Roll back the application", ctx.strategy.steps(ctx.version)))
         sections.append(
             (
-                "確認",
+                "Verify",
                 [
-                    Step("主要導線のスモークテスト"),
-                    Step("エラーレートが平常値に戻ったことを確認"),
-                    Step("関係者へ完了連絡し、ポストモーテムを起票"),
+                    Step("Run smoke tests on the main user flows"),
+                    Step("Confirm that the error rate is back to normal"),
+                    Step("Tell the people involved that it is done, and open a postmortem"),
                 ],
             )
         )
@@ -229,7 +229,7 @@ class RunbookRenderer:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."))
-    parser.add_argument("--to", dest="target", default="<戻し先バージョン>")
+    parser.add_argument("--to", dest="target", default="<version to roll back to>")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     ctx = RollbackContext.detect(

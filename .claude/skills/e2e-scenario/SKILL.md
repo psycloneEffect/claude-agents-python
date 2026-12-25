@@ -1,34 +1,44 @@
 ---
 name: e2e-scenario
-description: ユーザーストーリーと受け入れ条件から E2E テストシナリオ（Gherkin）を作成する。「E2E シナリオ作って」「/e2e-scenario」で使用。
+description: Writes E2E test scenarios (Gherkin) from a user story and its acceptance criteria. Use for "write E2E scenarios" or "/e2e-scenario".
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # e2e-scenario
 
-## 概要
-ユーザーストーリー（「〜として、〜したい。なぜなら〜」/ "As a ..., I want ..., so that ..."）と受け入れ条件から、正常系・異常系の E2E シナリオを Gherkin 形式で生成する。構造化と網羅はスクリプト、具体的な画面操作・テストデータは Claude が補う。
+## Overview
+Generates happy-path and error E2E scenarios in Gherkin from a user story ("As a ..., I want ..., so that ..." or 「〜として、〜したい。なぜなら〜」) and its acceptance criteria. The script handles structure and coverage; Claude fills in the concrete UI actions and test data.
 
-## 使うタイミング
-- 新機能の受け入れテスト設計、Playwright / Cypress 実装前のシナリオ整理
-- `/e2e-scenario <ストーリーファイル or 本文>`
+## When to use
+- Designing acceptance tests for a new feature, organizing scenarios before implementing them in Playwright / Cypress
+- `/e2e-scenario <story file or text>`
 
-## 手順
-1. ストーリーを以下の形式のテキストに整える（不足があればユーザーに確認）。
+## Steps
+1. Put the story into text in the following form (ask the user if anything is missing).
+   ```text
+   As a logged-in user, I want to export my order history as CSV, so that I can use it for expense reports.
+   - I can export orders for a chosen date range
+   - A message is shown when there is no matching data
+   ```
+   Japanese stories work too:
    ```text
    ログイン済みユーザーとして、注文履歴を CSV で出力したい。なぜなら経費精算に使うため。
    - 期間を指定して出力できる
    - 該当データがない場合はメッセージを表示する
    ```
-2. 下記スクリプトを `scripts/e2e_scenario.py` として実行し、`.feature` の骨組みを得る。
-3. Claude が各 Step を具体化する（URL、操作対象の要素、テストデータ、期待表示）。
-4. 必要に応じて Playwright 等の実装コードに変換する（別途ユーザーに確認）。
+2. Run the script below as `scripts/e2e_scenario.py` to get a `.feature` skeleton.
+3. Claude makes each step concrete (URLs, elements to interact with, test data, expected display).
+4. If needed, convert it to an implementation such as Playwright (confirm with the user separately).
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class UserStory {+role +goal +benefit +criteria +parse(text)$}
+    class Language {<<abstract>> +happy(role, criterion) +negative(criterion) +header(story)}
+    Language <|-- English
+    Language <|-- Japanese
+    UserStory --> Language
     class Scenario {+title +kind +given +when +then}
     class ScenarioStrategy {<<abstract>> +build(story, criterion) list~Scenario~}
     ScenarioStrategy <|-- HappyPathStrategy
@@ -38,13 +48,13 @@ classDiagram
     class ScenarioRenderer {<<abstract>> +render(story, scenarios)}
     ScenarioRenderer <|-- GherkinRenderer
 ```
-- `UserStory.parse()` は**ファクトリメソッド**。日本語・英語の書式をそれぞれ正規表現で解釈する。
-- 正常系/異常系の生成を **Strategy** に分け、境界値など新しい観点を追加しやすくする。
+- `UserStory.parse()` is a **factory method**. The language of the story selects a `Language`, which holds the story format and all output text.
+- Happy-path and error generation are separate **Strategies**, so new angles such as boundary values are easy to add.
 
-## 実装（補助スクリプト: scripts/e2e_scenario.py）
+## Implementation (helper script: scripts/e2e_scenario.py)
 ```python
 #!/usr/bin/env python3
-"""e2e-scenario 補助スクリプト: ユーザーストーリーから Gherkin シナリオの骨組みを生成する。"""
+"""e2e-scenario helper script: generates a Gherkin scenario skeleton from a user story."""
 
 from __future__ import annotations
 
@@ -56,7 +66,121 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
+
+
+@dataclass(frozen=True)
+class Steps:
+    title: str
+    given: tuple[str, ...]
+    when: tuple[str, ...]
+    then: tuple[str, ...]
+
+
+class Language(ABC):
+    """A story language. The output is written in the language of the story."""
+
+    story_format: re.Pattern[str]
+    # If an acceptance criterion is itself an error case, no separate error scenario is derived
+    negative_hint: re.Pattern[str]
+    scenario: str
+    given: str
+    when: str
+    then: str
+    and_: str
+
+    def role(self, match: re.Match[str]) -> str:
+        return match["role"].strip()
+
+    def goal(self, match: re.Match[str]) -> str:
+        return match["goal"].strip()
+
+    @abstractmethod
+    def happy(self, role: str, criterion: str) -> Steps: ...
+
+    @abstractmethod
+    def negative(self, criterion: str) -> Steps: ...
+
+    @abstractmethod
+    def header(self, story: UserStory) -> list[str]: ...
+
+
+class English(Language):
+    story_format = re.compile(
+        r"As (?P<article>an?|the) (?P<role>.+?), I want (?P<goal>.+?)"
+        r"(?:,? so that (?P<benefit>.+?))?\.?$",
+        re.IGNORECASE,
+    )
+    negative_hint = re.compile(
+        r"\b(?:invalid|error|fail(?:s|ed|ure)?|without|cannot|can't|unauthori[sz]ed|forbidden"
+        r"|no (?:matching|data|results?))\b",
+        re.IGNORECASE,
+    )
+    scenario, given, when, then, and_ = "Scenario", "Given", "When", "Then", "And"
+
+    def role(self, match: re.Match[str]) -> str:
+        return f"{match['article'].lower()} {match['role'].strip()}"
+
+    def happy(self, role: str, criterion: str) -> Steps:
+        return Steps(
+            criterion,
+            (f"I am signed in as {role}", "TODO: preconditions and test data"),
+            (f'TODO: the action that satisfies "{criterion}"',),
+            (criterion, "TODO: the exact result shown on screen"),
+        )
+
+    def negative(self, criterion: str) -> Steps:
+        return Steps(
+            f"{criterion} (invalid input or no permission)",
+            ("TODO: a user without permission, or invalid input",),
+            (f'TODO: attempt the action for "{criterion}"',),
+            ("an error message is shown", "no data is changed"),
+        )
+
+    def header(self, story: UserStory) -> list[str]:
+        title = re.sub(r"^to ", "", story.goal, flags=re.IGNORECASE)
+        return [
+            f"Feature: {title[:1].upper()}{title[1:]}",
+            f"  As {story.role}, I want {story.goal}",
+            f"  so that {story.benefit}" if story.benefit else "",
+        ]
+
+
+class Japanese(Language):
+    story_format = re.compile(
+        r"(?P<role>.+?)として[、,]\s*(?P<goal>.+?)(?:たい)[。.]?\s*(?:なぜなら|それは)?(?P<benefit>.*)"
+    )
+    negative_hint = re.compile(r"ない場合|エラー|失敗|不正|invalid|error|fail|without", re.IGNORECASE)
+    scenario, given, when, then, and_ = "シナリオ", "前提", "もし", "ならば", "かつ"
+
+    def happy(self, role: str, criterion: str) -> Steps:
+        return Steps(
+            criterion,
+            (f"{role}でログインしている", "TODO: 前提データ"),
+            (f"TODO: 「{criterion}」を満たす操作",),
+            (criterion, "TODO: 画面上の具体的な期待表示"),
+        )
+
+    def negative(self, criterion: str) -> Steps:
+        return Steps(
+            f"{criterion}（入力不正・権限なし）",
+            ("TODO: 権限のないユーザー、または不正な入力値",),
+            (f"TODO: 「{criterion}」の操作を試みる",),
+            ("エラーメッセージが表示される", "データは変更されない"),
+        )
+
+    def header(self, story: UserStory) -> list[str]:
+        # The format cuts the goal off at the verb stem, so put the "たい" ending back
+        want = story.goal + ("たい" if re.search(r"[ぁ-ん]$", story.goal) else "")
+        return [
+            "# language: ja",
+            f"機能: {want}",
+            f"  {story.role}として、{want}",
+            f"  なぜなら{story.benefit}" if story.benefit else "",
+        ]
+
+
+LANGUAGES: tuple[Language, ...] = (English(), Japanese())
 
 
 @dataclass(frozen=True)
@@ -65,38 +189,28 @@ class UserStory:
     goal: str
     benefit: str
     criteria: tuple[str, ...]
-
-    _JA = re.compile(
-        r"(?P<role>.+?)として[、,]\s*(?P<goal>.+?)(?:たい)[。.]?\s*(?:なぜなら|それは)?(?P<benefit>.*)"
-    )
-    _EN = re.compile(
-        r"As an? (?P<role>.+?), I want (?:to )?(?P<goal>.+?)(?:,? so that (?P<benefit>.+))?$",
-        re.IGNORECASE,
-    )
+    language: Language
 
     @classmethod
     def parse(cls, text: str) -> UserStory:
         lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
         if not lines:
-            raise ValueError("ストーリーが空です")
+            raise ValueError("The story is empty")
         criteria = tuple(re.sub(r"^[-*・]\s*|^\d+[.)]\s*", "", l) for l in lines[1:])
-        for regex in (cls._EN, cls._JA):
-            m = regex.match(lines[0])
+        for language in LANGUAGES:
+            m = language.story_format.match(lines[0])
             if m:
-                return cls(
-                    m["role"].strip(),
-                    m["goal"].strip(),
-                    (m["benefit"] or "").strip(" 。."),
-                    criteria,
-                )
+                benefit = (m["benefit"] or "").strip(" 。.")
+                return cls(language.role(m), language.goal(m), benefit, criteria, language)
         raise ValueError(
-            "ストーリー形式を解釈できません: 「〜として、〜したい。」または 'As a ..., I want ...'"
+            "Can't parse the story. Use the form 'As a ..., I want ..., so that ...' "
+            "or 「〜として、〜したい。なぜなら〜」"
         )
 
 
 class Kind(Enum):
-    HAPPY = "正常系"
-    NEGATIVE = "異常系"
+    HAPPY = "happy"
+    NEGATIVE = "negative"
 
 
 @dataclass
@@ -107,6 +221,10 @@ class Scenario:
     when: list[str] = field(default_factory=list)
     then: list[str] = field(default_factory=list)
 
+    @classmethod
+    def of(cls, kind: Kind, steps: Steps) -> Scenario:
+        return cls(steps.title, kind, list(steps.given), list(steps.when), list(steps.then))
+
 
 class ScenarioStrategy(ABC):
     @abstractmethod
@@ -115,32 +233,14 @@ class ScenarioStrategy(ABC):
 
 class HappyPathStrategy(ScenarioStrategy):
     def build(self, story: UserStory, criterion: str) -> list[Scenario]:
-        return [
-            Scenario(
-                criterion,
-                Kind.HAPPY,
-                given=[f"{story.role}でログインしている", "TODO: 前提データ"],
-                when=[f"TODO: 「{criterion}」を満たす操作"],
-                then=[f"{criterion}", "TODO: 画面上の具体的な期待表示"],
-            )
-        ]
+        return [Scenario.of(Kind.HAPPY, story.language.happy(story.role, criterion))]
 
 
 class NegativePathStrategy(ScenarioStrategy):
-    _NEGATIVE_HINTS = ("ない場合", "エラー", "失敗", "不正", "invalid", "error", "fail", "without")
-
     def build(self, story: UserStory, criterion: str) -> list[Scenario]:
-        if any(h in criterion.lower() for h in self._NEGATIVE_HINTS):
-            return []  # 受け入れ条件自体が異常系なら HappyPath 側で網羅済み
-        return [
-            Scenario(
-                f"{criterion}（入力不正・権限なし）",
-                Kind.NEGATIVE,
-                given=["TODO: 権限のないユーザー、または不正な入力値"],
-                when=[f"TODO: 「{criterion}」の操作を試みる"],
-                then=["エラーメッセージが表示される", "データは変更されない"],
-            )
-        ]
+        if story.language.negative_hint.search(criterion):
+            return []  # The criterion is itself an error case, so HappyPathStrategy covers it
+        return [Scenario.of(Kind.NEGATIVE, story.language.negative(criterion))]
 
 
 class ScenarioBuilder:
@@ -159,32 +259,19 @@ class ScenarioRenderer(ABC):
 
 class GherkinRenderer(ScenarioRenderer):
     def render(self, story: UserStory, scenarios: list[Scenario]) -> str:
-        want = story.goal + (
-            "たい" if re.search(r"[ぁ-ん]$", story.goal) else ""
-        )  # 日本語の動詞連用形なら「たい」を補う
-        out = [
-            "# language: ja",
-            f"機能: {want}",
-            f"  {story.role}として、{want}",
-            f"  なぜなら{story.benefit}" if story.benefit else "",
-        ]
+        lang = story.language
+        out = lang.header(story)
         for sc in scenarios:
-            out += [
-                "",
-                f"  @{'happy' if sc.kind is Kind.HAPPY else 'negative'}",
-                f"  シナリオ: {sc.title}",
-            ]
-            for keyword, steps in (("前提", sc.given), ("もし", sc.when), ("ならば", sc.then)):
+            out += ["", f"  @{sc.kind.value}", f"  {lang.scenario}: {sc.title}"]
+            for keyword, steps in ((lang.given, sc.given), (lang.when, sc.when), (lang.then, sc.then)):
                 for i, step in enumerate(steps):
-                    out.append(f"    {keyword if i == 0 else 'かつ'} {step}")
-        return "\n".join(line for line in out if line is not None) + "\n"
+                    out.append(f"    {keyword if i == 0 else lang.and_} {step}")
+        return "\n".join(out) + "\n"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "story", type=Path, help="ストーリーを書いたテキストファイル（- で標準入力）"
-    )
+    parser.add_argument("story", type=Path, help="text file with the story (- for standard input)")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     text = sys.stdin.read() if str(args.story) == "-" else args.story.read_text(encoding="utf-8")
@@ -198,19 +285,20 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-- `features/<機能名>.feature`（Gherkin 日本語キーワード）
-- 末尾に Markdown で「シナリオ一覧（正常系 n / 異常系 n）」と「未確定事項」
+## Output format
+- `features/<feature>.feature` (Gherkin), in the language of the story. Japanese stories get Japanese keywords (`# language: ja`)
+- Followed by, in Markdown, a "Scenario list (happy path n / error n)" and "Open questions"
 
-## 制約・注意
-- 日本語ストーリーの解析は「〜として、〜したい」の定型に依存。崩れた文章は Claude が整形してから渡す。
-- 生成される Step は `TODO` を含む。実装前に具体化が必要。
+## Constraints and notes
+- Parsing relies on the "As a ..., I want ..." or 「〜として、〜したい」 pattern. Claude reshapes free-form text into it before passing it in.
+- Generated steps contain `TODO` and need to be made concrete before implementation.
 
-## バージョン管理（SemVer）
-- MAJOR: 入力書式・出力 Gherkin 構造の非互換変更
-- MINOR: Strategy・Renderer（Playwright 出力等）の追加
-- PATCH: パース不具合の修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the input format or the Gherkin output structure
+- MINOR: new strategies, renderers (Playwright output, etc.) or story languages
+- PATCH: parsing fixes
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.1.0 | 2026-12-25 | Write an English skeleton for English stories (it used to mix Japanese and English) |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

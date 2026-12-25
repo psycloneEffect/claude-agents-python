@@ -1,90 +1,90 @@
-# コードレビュー チェックリスト
+# Code review checklist
 
-`code-review` スキルが参照するチーム規約。`dev-skills` 配下の全スキルに共通で適用し、子スキルの指示と矛盾する場合はこのファイルを優先する。
+The team conventions used by the `code-review` skill. They apply to every skill under `dev-skills`, and where a child skill's instructions conflict with this file, this file wins.
 
-- **運用**: 「§4 チーム固有の規約」「§5 よくある指摘パターン」は、実際のレビューで出た指摘を追記して育てる。
-- **重大度の定義**:
-  - High: マージ不可（障害・脆弱性・データ破損に直結）
-  - Medium: 原則修正（保守性・性能に明確な悪影響）
-  - Low: 任意（好み・軽微な改善）
+- **How to maintain it**: grow "§4 Team conventions" and "§5 Common findings" by adding findings from real reviews.
+- **Severity levels**:
+  - High: must not be merged (leads directly to outages, vulnerabilities or data corruption)
+  - Medium: fix as a rule (clear harm to maintainability or performance)
+  - Low: optional (preference or minor improvement)
 
 ---
 
-## 1. 可読性・保守性
-- [ ] 関数・クラスの責務が 1 つに絞られている（名前で説明しきれない処理を抱えていない）
-- [ ] 関数は 50 行程度以内、ネストは 4 段以内。超える場合は早期 return や関数抽出を検討した
-- [ ] 名前が意図を表している（`data` / `tmp` / `flag` / `info` のような曖昧名がない）
-- [ ] 真偽値は `is` / `has` / `can` などで始まり、否定形の二重否定（`!isNotX`）がない
-- [ ] マジックナンバー・マジックストリングが定数化されている
-- [ ] コメントは「なぜ」を説明しており、実装と食い違っていない
-- [ ] 不要になったコード、デバッグ出力（`print` / `console.log`）、コメントアウトが残っていない
-- [ ] 例外を握りつぶしていない（空の `except` / `catch`、`except Exception: pass`）
-- [ ] 公開 API の変更（シグネチャ・戻り値・エラー）は呼び出し側への影響が説明されている
+## 1. Readability and maintainability
+- [ ] Each function and class has a single responsibility (it does nothing its name doesn't cover)
+- [ ] Functions are about 50 lines or fewer, with nesting of 4 levels or fewer. Early returns or extracting functions were considered for anything longer
+- [ ] Names convey intent (no vague names such as `data` / `tmp` / `flag` / `info`)
+- [ ] Booleans start with `is` / `has` / `can` or similar, with no double negatives (`!isNotX`)
+- [ ] Magic numbers and magic strings are constants
+- [ ] Comments explain "why" and agree with the code
+- [ ] No unused code, debug output (`print` / `console.log`) or commented-out code is left
+- [ ] No exceptions are swallowed (an empty `except` / `catch`, `except Exception: pass`)
+- [ ] Changes to public APIs (signatures, return values, errors) come with an explanation of the impact on callers
 
-## 2. セキュリティ（詳細は `security-check`）
-- [ ] 外部入力（リクエスト・ファイル・環境変数・外部 API 応答）を検証してから使っている
-- [ ] SQL・シェル・HTML への埋め込みは、プレースホルダ・引数リスト・エスケープで行っている
-- [ ] 認可チェックがある（他ユーザーの ID を指定してもデータを取得・更新できない）
-- [ ] 秘密情報がコード・ログ・エラーメッセージ・テストデータに含まれていない
-- [ ] 新規依存ライブラリは、メンテナンス状況と既知の脆弱性を確認した
-- [ ] エラーレスポンスにスタックトレースや内部情報を返していない
+## 2. Security (details in `security-check`)
+- [ ] External input (requests, files, environment variables, external API responses) is validated before use
+- [ ] Values are embedded into SQL, shell commands and HTML through placeholders, argument lists and escaping
+- [ ] Authorization is checked (passing another user's ID doesn't fetch or update their data)
+- [ ] No secrets in code, logs, error messages or test data
+- [ ] New dependencies have been checked for maintenance status and known vulnerabilities
+- [ ] Error responses don't return stack traces or internal details
 
-## 3. パフォーマンス（詳細は `perf-review` / `sql-optimize`）
-- [ ] ループ内で DB・API を呼んでいない（N+1）。必要なら一括取得している
-- [ ] データ量が増えても計算量が破綻しない（多重ループの検索は dict / set / インデックスで置換）
-- [ ] 一覧取得にページネーションか上限がある
-- [ ] 新しいクエリの WHERE / JOIN / ORDER BY 列にインデックスがある（または不要な理由がある）
-- [ ] 重い処理・外部呼び出しにタイムアウトとリトライ方針がある
+## 3. Performance (details in `perf-review` / `sql-optimize`)
+- [ ] No database or API calls inside loops (N+1). Batch fetching is used where needed
+- [ ] Complexity holds up as data grows (searches in nested loops are replaced with a dict / set / index)
+- [ ] List queries have pagination or a limit
+- [ ] The WHERE / JOIN / ORDER BY columns of new queries are indexed (or there is a reason they needn't be)
+- [ ] Heavy processing and external calls have timeouts and a retry policy
 
-## 4. チーム固有の規約
-> レビューで繰り返し指摘した内容をここに追記する。各項目に「理由」を 1 行添える（理由のない規約は形骸化するため）。
+## 4. Team conventions
+> Add findings raised repeatedly in reviews here. Give each a one-line reason (conventions without reasons wither).
 
-| # | 規約 | 理由 | 追加日 |
+| # | Convention | Reason | Added |
 |---|---|---|---|
-| T-01 | 例）日時は UTC で保存し、表示時にのみタイムゾーン変換する | 例）サーバー間・DST での不整合を防ぐため | YYYY-MM-DD |
-| T-02 | 例）外部 API クライアントはインターフェース越しに注入する | 例）テストでフェイクに差し替えるため | YYYY-MM-DD |
+| T-01 | e.g. Store dates and times in UTC and convert time zones only for display | e.g. Prevents inconsistencies between servers and across DST | YYYY-MM-DD |
+| T-02 | e.g. Inject external API clients through an interface | e.g. So that tests can swap in a fake | YYYY-MM-DD |
 
-## 5. よくある指摘パターン
-> 過去のレビューで多かった指摘を「Before → After」で記録する。`code-review` はこのパターンに一致する箇所を優先して指摘する。
+## 5. Common findings
+> Record findings that came up often in past reviews as "Before → After". `code-review` reports code matching these patterns first.
 
-### P-01 例: 例外の握りつぶし
-- **検出の目安**: `except Exception:` の直後が `pass` または `return None`
-- **問題**: 障害の原因が追えなくなる
-- **修正方針**: 想定する例外型に絞る。ログを出したうえで再送出するか、呼び出し側が判断できる型に変換する
+### P-01 Example: swallowed exceptions
+- **How to spot it**: `except Exception:` directly followed by `pass` or `return None`
+- **Problem**: the cause of failures can no longer be traced
+- **How to fix it**: narrow it to the exception types you expect. Log and re-raise, or convert to a type the caller can act on
 
-### P-02 例: 境界値のテスト漏れ
-- **検出の目安**: 条件分岐 `if x > N` に対応するテストが N と N+1 の両方を含まない
-- **問題**: off-by-one の見逃し
-- **修正方針**: `edge-case-finder` で境界値を列挙し、パラメータ化テストにする
+### P-02 Example: missing boundary tests
+- **How to spot it**: the tests for a branch `if x > N` don't include both N and N+1
+- **Problem**: off-by-one errors slip through
+- **How to fix it**: list the boundary values with `edge-case-finder` and turn them into parametrized tests
 
-### P-03: 除外パターンの部分一致
-- **検出の目安**: coverage の `exclude_also` / `exclude_lines`、lint や型チェックの除外設定に、`^` / `$` で行を固定していない正規表現がある（例: `'\.\.\.'`）
-- **問題**: 意図しない行まで一致する。`def f(x: tuple[str, ...]):` のような `def` 行が一致すると関数本体ごと計測対象から外れ、カバレッジが実態より高く出る
-- **修正方針**: 行の先頭と末尾を固定する（例: `'^\s*\.\.\.\s*$'`）。追加・変更したら、除外される行を実際に確認する
+### P-03: Exclusion patterns that match partially
+- **How to spot it**: `exclude_also` / `exclude_lines` in coverage, or exclusions for lint or type checks, contain a regular expression not anchored to the line with `^` / `$` (e.g. `'\.\.\.'`)
+- **Problem**: it matches lines it wasn't meant to. If it matches a `def` line such as `def f(x: tuple[str, ...]):`, the whole function body is excluded from measurement and coverage looks higher than it is
+- **How to fix it**: anchor the start and end of the line (e.g. `'^\s*\.\.\.\s*$'`). After adding or changing one, check which lines are actually excluded
 
-### P-04: 列挙型への正規化の重複
-- **検出の目安**: 複数の `__post_init__` やバリデータに「`str` なら `Enum.parse` / `Enum(...)` に変換する」同じ処理がある
-- **問題**: 受け付ける表記（空白・大文字小文字）やエラーメッセージが箇所ごとにずれていく
-- **修正方針**: 変換処理を列挙型のクラスメソッド（例: `coerce(value: E | str | None)`）1 か所にまとめ、各箇所から呼ぶ
+### P-04: Duplicated normalization into an enum
+- **How to spot it**: several `__post_init__` methods or validators contain the same "if it's a `str`, convert it with `Enum.parse` / `Enum(...)`" code
+- **Problem**: the accepted notation (whitespace, case) and error messages drift apart from place to place
+- **How to fix it**: put the conversion in one class method on the enum (e.g. `coerce(value: E | str | None)`) and call it everywhere
 
-## 6. テスト（詳細は `test-gen` / `edge-case-finder`）
-- [ ] 変更した振る舞いに対応するテストがある（正常系・境界値・異常系）
-- [ ] テストが外部環境（時刻・乱数・ネットワーク・実 DB）に依存していない、または固定化している
-- [ ] テスト名から「何を検証しているか」が分かる
-- [ ] 実装の現状の挙動をそのまま期待値にしていない（バグを仕様として固定しない）
+## 6. Tests (details in `test-gen` / `edge-case-finder`)
+- [ ] The changed behavior has tests (happy path, boundary values, error cases)
+- [ ] Tests don't depend on the outside world (time, randomness, network, a real database), or pin it down
+- [ ] Test names say what they check
+- [ ] Expected values aren't just copied from current behavior (don't lock bugs in as the spec)
 
-## 7. 変更管理（詳細は `commit-msg` / `pr-description` / `changelog-writer`）
-- [ ] 1 つの PR が 1 つの目的に絞られている（リファクタと機能追加が混在していない）
-- [ ] コミットメッセージが Conventional Commits に沿っている
-- [ ] 破壊的変更は `!` / `BREAKING CHANGE:` で明示され、SemVer の MAJOR 対象として扱われている
-- [ ] 設定・環境変数・依存の変更が README と `.env.example` に反映されている
+## 7. Change management (details in `commit-msg` / `pr-description` / `changelog-writer`)
+- [ ] Each PR has a single purpose (no refactoring mixed with new features)
+- [ ] Commit messages follow Conventional Commits
+- [ ] Breaking changes are marked with `!` / `BREAKING CHANGE:` and treated as SemVer MAJOR
+- [ ] Changes to configuration, environment variables and dependencies are reflected in the README and `.env.example`
 
 ---
 
-## 改訂履歴
-本ファイルは `code-review` スキルの一部として版数を管理する（規約の追加は MINOR、文言修正は PATCH）。
+## Revision history
+This file is versioned as part of the `code-review` skill (new conventions are MINOR, wording fixes are PATCH).
 
-| 日付 | 対応する code-review の版 | 内容 |
+| Date | code-review version | Changes |
 |---|---|---|
-| 2026-10-13 | 1.1.0 | 初版（3 観点・テスト・変更管理、チーム規約と指摘パターンの記入枠） |
-| 2026-10-13 | 1.2.0 | §5 に P-03（除外パターンの部分一致）・P-04（列挙型への正規化の重複）を追加 |
+| 2026-10-13 | 1.1.0 | First version (three angles, tests, change management, and space for team conventions and finding patterns) |
+| 2026-10-13 | 1.2.0 | Added P-03 (exclusion patterns that match partially) and P-04 (duplicated normalization into an enum) to §5 |

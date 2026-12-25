@@ -1,28 +1,28 @@
 ---
 name: env-check
-description: 環境変数の設定漏れ、本番/開発の差分、コードで使っているのに未定義のキーを検出する。「環境変数チェック」「/env-check」で使用。
+description: Detects missing environment variables, differences between production and development, and keys used in code but never defined. Use for "check the environment variables" or "/env-check".
 metadata:
   version: "1.0.0"
 ---
 
 # env-check
 
-## 概要
-`.env.example`（定義の正）と各環境の `.env*` ファイル、およびソースコード中の参照（`os.environ` / `os.getenv` / `process.env` / `import.meta.env` 等）を突き合わせ、設定漏れ・未宣言の使用・本番に開発用の値が入っている疑いを検出する。**値そのものは出力しない。**
+## Overview
+Compares `.env.example` (the source of truth), each environment's `.env*` file and the references in source code (`os.environ` / `os.getenv` / `process.env` / `import.meta.env`, etc.) to detect missing settings, undeclared use and possible development values in production. **Never prints the values themselves.**
 
-## 使うタイミング
-- デプロイ前（`deploy-checklist` から参照）、環境変数を追加・削除した PR
+## When to use
+- Before deployment (referenced from `deploy-checklist`), PRs that add or remove environment variables
 - `/env-check [--env .env.production]`
 
-## 手順
-1. 下記スクリプトを `scripts/env_check.py` として実行する。
-2. Claude が結果を分類する。
-   - 未宣言の使用: `.env.example` へ追記を提案（説明コメント付き）
-   - 定義のみで未使用: 削除候補（ただし外部ツールが読む変数の可能性を確認）
-   - 本番の危険値: 該当キー名のみ報告し、値は表示しない
-3. Secret Manager / CI 変数で管理している場合は、ユーザーにキー一覧（値なし）の提供を依頼して照合する。
+## Steps
+1. Run the script below as `scripts/env_check.py`.
+2. Claude classifies the results.
+   - Undeclared use: suggest adding the key to `.env.example` (with a comment explaining it)
+   - Defined but unused: a candidate for removal (but check whether an external tool reads it)
+   - Unsafe production value: report only the key name, never the value
+3. If keys are managed in a secret manager or CI variables, ask the user for the list of keys (without values) and compare against it.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class EnvFile {+path +entries +keys() +parse(path)$}
@@ -36,13 +36,13 @@ classDiagram
     EnvChecker o-- EnvCheck
     EnvChecker --> EnvContext
 ```
-- 入力の収集（`EnvContext`）と判定（`EnvCheck`）を分離。各チェックは独立してテスト可能。
-- `EnvIssue` は値を保持しない設計にして、レポート経由の秘密情報漏えいを構造的に防ぐ。
+- Collecting input (`EnvContext`) and judging it (`EnvCheck`) are separate. Each check can be tested on its own.
+- `EnvIssue` holds no values by design, so secrets can't leak through reports.
 
-## 実装（補助スクリプト: scripts/env_check.py）
+## Implementation (helper script: scripts/env_check.py)
 ```python
 #!/usr/bin/env python3
-"""env-check 補助スクリプト: 環境変数の定義・使用・環境間差分を検査する（値は出力しない）。"""
+"""env-check helper script: checks where environment variables are defined and used, and how environments differ (never prints values)."""
 
 from __future__ import annotations
 
@@ -125,7 +125,7 @@ class EnvContext:
 class EnvIssue:
     check: str
     key: str
-    where: str  # 値は意図的に持たない
+    where: str  # Deliberately holds no value
 
 
 class EnvCheck(ABC):
@@ -136,7 +136,7 @@ class EnvCheck(ABC):
 
 
 class MissingInTargetCheck(EnvCheck):
-    name = "定義漏れ（example にあり環境にない）"
+    name = "Missing (in the example but not in the environment)"
 
     def run(self, ctx: EnvContext) -> list[EnvIssue]:
         return [
@@ -147,7 +147,7 @@ class MissingInTargetCheck(EnvCheck):
 
 
 class UndeclaredUsageCheck(EnvCheck):
-    name = "未宣言の使用（コードで参照、example にない）"
+    name = "Undeclared (used in code but not in the example)"
     IGNORED = {"NODE_ENV", "PATH", "HOME", "PORT", "CI", "TZ", "LANG", "PWD", "USER"}
 
     def run(self, ctx: EnvContext) -> list[EnvIssue]:
@@ -159,7 +159,7 @@ class UndeclaredUsageCheck(EnvCheck):
 
 
 class UnusedDeclarationCheck(EnvCheck):
-    name = "未使用の可能性（example にあり参照なし）"
+    name = "Possibly unused (in the example but never referenced)"
 
     def run(self, ctx: EnvContext) -> list[EnvIssue]:
         return [
@@ -169,9 +169,9 @@ class UnusedDeclarationCheck(EnvCheck):
 
 
 class ProductionSafetyCheck(EnvCheck):
-    """本番ファイルで、空値・ローカル向け値・プレースホルダ値・デバッグ有効化を検出する。"""
+    """Detects empty values, local-only values, placeholders and enabled debugging in production files."""
 
-    name = "本番の危険値の疑い"
+    name = "Possibly dangerous production value"
     _UNSAFE_VALUE = re.compile(
         r"localhost|127\.0\.0\.1|changeme|example|dummy|^xxx+$|^todo$", re.IGNORECASE
     )
@@ -206,14 +206,14 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--example", default=".env.example")
     parser.add_argument(
-        "--env", action="append", default=[], help="比較対象（複数可）。省略時は .env* を自動検出"
+        "--env", action="append", default=[], help="file to compare (repeatable). Detects .env* when omitted"
     )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     example_path = args.repo / args.example
     if not example_path.exists():
         print(
-            f"{example_path} がありません。まず定義ファイルの作成を提案してください。",
+            f"{example_path} does not exist. Suggest creating the definition file first.",
             file=sys.stderr,
         )
         return 2
@@ -236,9 +236,9 @@ def main() -> int:
         ]
     ).run(ctx)
     print(
-        f"比較対象: {', '.join(t.path.name for t in ctx.targets) or 'なし（コードとの照合のみ）'}\n"
+        f"Compared: {', '.join(t.path.name for t in ctx.targets) or 'none (checked against the code only)'}\n"
     )
-    print("| 検査 | キー | 場所 |\n|---|---|---|")
+    print("| Check | Key | Location |\n|---|---|---|")
     for i in issues:
         print(f"| {i.check} | `{i.key}` | {i.where} |")
     return 1 if any(i.check != UnusedDeclarationCheck.name for i in issues) else 0
@@ -248,23 +248,23 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## 環境変数チェック
-| 検査 | キー | 場所 | 対応案 |
-（値は一切記載しない）
+## Environment variable check
+| Check | Key | Location | Suggested action |
+(never include values)
 ```
 
-## 制約・注意
-- `.env` 実ファイルには秘密情報が含まれる。読み取りはキー判定のためだけに行い、値を会話・レポートに出さない。
-- 動的なキー参照（`process.env[name]`）は検出できない。
-- 危険値の判定はヒューリスティック（空値・`localhost`・`changeme`・DEBUG 系キーの有効化など）。
+## Constraints and notes
+- Real `.env` files contain secrets. Read them only to check keys, and never put values in the conversation or in reports.
+- Dynamic key references (`process.env[name]`) can't be detected.
+- Unsafe values are detected heuristically (empty values, `localhost`, `changeme`, enabled DEBUG-type keys, etc.).
 
-## バージョン管理（SemVer）
-- MAJOR: 出力形式・終了コードの非互換変更
-- MINOR: 言語パターン・チェックの追加
-- PATCH: 判定ロジックの修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the output format or exit codes
+- MINOR: new language patterns or checks
+- PATCH: fixes to detection logic
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

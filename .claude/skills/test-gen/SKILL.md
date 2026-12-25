@@ -1,29 +1,29 @@
 ---
 name: test-gen
-description: 関数・クラスに対してユニットテストを生成する。「テストを書いて」「ユニットテスト生成」「/test-gen」で使用。
+description: Generates unit tests for functions and classes. Use for "write tests", "generate unit tests" or "/test-gen".
 metadata:
   version: "1.0.0"
 ---
 
 # test-gen
 
-## 概要
-対象モジュールの関数・クラスのシグネチャを解析してテストの骨組み（ファイル構成・テスト関数名・パラメータ化の枠）を機械生成し、期待値やモック設計は Claude が仕様を読んで埋める。骨組みを機械生成することで、テストの形式がブレない。
+## Overview
+Analyzes the signatures of a module's functions and classes and generates a test skeleton mechanically (file layout, test function names, parametrization). Claude reads the spec and fills in expected values and mock design. Generating the skeleton mechanically keeps the format of the tests consistent.
 
-## 使うタイミング
-- 新規関数・クラスのテスト作成、テストのないレガシーコードへの追加
-- `/test-gen <ファイル> [--framework pytest]`
+## When to use
+- Writing tests for new functions or classes, adding tests to untested legacy code
+- `/test-gen <file> [--framework pytest]`
 
-## 手順
-1. プロジェクトのテストフレームワークと配置規約を確認する（`pyproject.toml` / `pytest.ini` / 既存 `tests/`）。
-2. 下記スクリプトを `scripts/test_gen.py` として実行し、骨組みを生成する。
-3. Claude が各テストを実装する。最低限の構成:
-   - 正常系 1 件以上 / 境界値（`edge-case-finder` があれば併用）/ 異常系（例外送出）
-   - 外部 I/O（DB・HTTP・時刻・乱数）はモックまたはフェイクで置換
-4. `example_output.md`（期待するテストの出力例）があれば、その形式に合わせる。
-5. テストを実行し、失敗したら実装ではなくテストの期待値を疑う前に、仕様をユーザーに確認する。
+## Steps
+1. Check the project's test framework and where tests go (`pyproject.toml` / `pytest.ini` / existing `tests/`).
+2. Run the script below as `scripts/test_gen.py` to generate a skeleton.
+3. Claude implements each test. The minimum:
+   - At least one happy path / boundary values (with `edge-case-finder` if available) / error cases (exceptions raised)
+   - Replace external I/O (DB, HTTP, time, randomness) with mocks or fakes
+4. If there is an `example_output.md` (an example of the expected tests), match its format.
+5. Run the tests. If one fails, check the spec with the user before changing the expected value or the implementation.
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class ModuleInspector {+inspect(path) ModuleSpec}
@@ -37,13 +37,13 @@ classDiagram
     ModuleSpec o-- FunctionSpec
     ModuleSpec o-- ClassSpec
 ```
-- **Template Method**: `TestTemplate.render()` が全体構成を決め、ヘッダや各テストの書き方をサブクラスが実装する。
-- 解析（`ModuleInspector`）と出力（`TestTemplate`）を分離し、フレームワーク追加時に解析側を触らない。
+- **Template Method**: `TestTemplate.render()` sets the overall structure; subclasses implement the header and how each test is written.
+- Analysis (`ModuleInspector`) and output (`TestTemplate`) are separate, so adding a framework doesn't touch the analysis.
 
-## 実装（補助スクリプト: scripts/test_gen.py）
+## Implementation (helper script: scripts/test_gen.py)
 ```python
 #!/usr/bin/env python3
-"""test-gen 補助スクリプト: Python モジュールからテストの骨組みを生成する。"""
+"""test-gen helper script: generates test skeletons from a Python module."""
 
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ class PytestTemplate(TestTemplate):
     def class_open(self, cls: ClassSpec) -> str:
         return (
             f"class Test{cls.name}:\n    @pytest.fixture\n    def sut(self):\n"
-            f"        return {cls.name}()  # TODO: 依存をフェイクで注入"
+            f"        return {cls.name}()  # TODO: inject fakes for the dependencies"
         )
 
     def function_test(self, fn: FunctionSpec, owner: ClassSpec | None) -> str:
@@ -159,18 +159,18 @@ class PytestTemplate(TestTemplate):
         params = ", ".join(fn.params) or "dummy"
         lines = [
             f'{ind}@pytest.mark.parametrize("{params}, expected", [',
-            f'{ind}    pytest.param(..., ..., id="normal"),  # TODO: 正常系',
+            f'{ind}    pytest.param(..., ..., id="normal"),  # TODO: happy path',
             f"{ind}])",
             f"{deco}{ind}{kw} test_{fn.name}_returns_expected({self_arg}{params}, expected):",
             f"{ind}    assert {call} == expected"
-            + (f"  # 戻り値: {fn.returns}" if fn.returns else ""),
+            + (f"  # Returns: {fn.returns}" if fn.returns else ""),
         ]
         for exc in fn.raises:
             lines += [
                 "",
                 f"{deco}{ind}{kw} test_{fn.name}_raises_{exc.split('.')[-1].lower()}({self_arg.rstrip(', ')}):",
                 f"{ind}    with pytest.raises({exc}):",
-                f"{ind}        {call.replace('(' + ', '.join(fn.params) + ')', '(...)')}  # TODO: 例外を起こす入力",
+                f"{ind}        {call.replace('(' + ', '.join(fn.params) + ')', '(...)')}  # TODO: input that raises the exception",
             ]
         return "\n".join(lines)
 
@@ -180,7 +180,7 @@ class TestGenerator:
 
     def __init__(self, framework: str = "pytest") -> None:
         if framework not in self.TEMPLATES:
-            raise ValueError(f"未対応のフレームワーク: {framework}")
+            raise ValueError(f"Unsupported framework: {framework}")
         self.template = self.TEMPLATES[framework]()
         self.inspector = ModuleInspector()
 
@@ -201,22 +201,22 @@ def main() -> int:
 if __name__ == "__main__":
     sys.exit(main())
 ```
-> 設計図にある `UnittestTemplate` は拡張ポイントとして示したもので、v1.0.0 では未実装。追加時は `TestTemplate` を継承し `TEMPLATES` に登録する（MINOR リリース）。
+> `UnittestTemplate` in the diagram shows an extension point and isn't implemented in v1.0.0. To add it, subclass `TestTemplate` and register it in `TEMPLATES` (a MINOR release).
 
-## 出力フォーマット
-- `tests/test_<module>.py` として配置できる完全なテストファイル
-- 末尾に「カバーしたケース一覧」と「意図的に除外したケースと理由」を Markdown で添える
+## Output format
+- A complete test file that can be placed as `tests/test_<module>.py`
+- Followed by, in Markdown, a "Cases covered" list and "Cases deliberately left out, and why"
 
-## 制約・注意
-- スクリプトの出力は `...` / `TODO` を含む骨組み。そのままでは実行できない。
-- 非同期テストは `pytest-asyncio` を前提とする。
-- 実装の現状の挙動をそのまま期待値にしない（バグを仕様として固定してしまうため）。
+## Constraints and notes
+- The script's output is a skeleton containing `...` / `TODO`. It can't be run as it is.
+- Asynchronous tests assume `pytest-asyncio`.
+- Don't use the implementation's current behavior as the expected value (that locks bugs in as spec).
 
-## バージョン管理（SemVer）
-- MAJOR: 生成ファイル構成・テスト命名規則の非互換変更
-- MINOR: フレームワーク追加
-- PATCH: 生成コードの不具合修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the generated file structure or test naming
+- MINOR: new frameworks
+- PATCH: fixes to generated code
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

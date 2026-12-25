@@ -1,107 +1,107 @@
 ---
 name: dev-skills
-description: 開発用 20 スキルの親（ハブ）。依頼内容から適切なスキルを選び、レビュー・リリースなどの連携フローで順に呼び出す。「どのスキルを使う？」「PR 出す前に一通りチェック」「リリース準備」「/dev-skills」で使用。
+description: The parent (hub) of the 20 development skills. Picks the right skill for a request and runs skills in order for workflows such as review and release. Use for "which skill should I use?", "run all the checks before I open a PR", "prepare a release" or "/dev-skills".
 metadata:
   version: "1.0.0"
 ---
 
 # dev-skills
 
-## 概要
-`.claude/skills/` 配下の 20 スキル（コードレビュー系・テスト系・ドキュメント系・リファクタリング系・デプロイ運用系・コミュニケーション管理系）の親スキル。役割は次の 3 つで、個々の処理は各子スキルに委譲する。
+## Overview
+The parent of the 20 skills under `.claude/skills/` (code review, testing, documentation, refactoring, deployment and operations, communication and management). It has three roles and leaves the actual work to the child skills.
 
-1. **ルーティング**: 依頼に合う子スキルを選ぶ
-2. **ワークフロー**: 複数スキルを決まった順序で連携させる
-3. **ガバナンス**: 共通ルール（`code-review/checklist.md`）とバージョン管理（SemVer）の一元管理
+1. **Routing**: pick the child skill that fits the request
+2. **Workflows**: run several skills together in a fixed order
+3. **Governance**: one place for the common rules (`code-review/checklist.md`) and versioning (SemVer)
 
-## 使うタイミング
-- どのスキルを使えばよいか分からない依頼
-- 「PR 前に一通り」「リリース準備して」など、複数スキルにまたがる依頼
-- スキル群の一覧・バージョン確認（`/dev-skills list`）
+## When to use
+- Requests where it isn't clear which skill to use
+- Requests that span several skills, such as "run everything before the PR" or "prepare a release"
+- Listing the skills and their versions (`/dev-skills list`)
 
-## スキルカタログ
-| カテゴリ | スキル | 用途 | 主な入力 |
+## Skill catalog
+| Category | Skill | Purpose | Main input |
 |---|---|---|---|
-| コードレビュー | `code-review` | 可読性・セキュリティ・パフォーマンスの統一レビュー | パス / 差分 |
-| | `security-check` | OWASP Top 10 観点のリスク洗い出し | パス |
-| | `perf-review` | N+1・多重ループ・非効率クエリの指摘 | パス |
-| | `naming-review` | 命名規則の統一チェック | パス |
-| テスト | `test-gen` | ユニットテストの骨組み生成 | ファイル |
-| | `e2e-scenario` | ユーザーストーリーから Gherkin シナリオ | ストーリー |
-| | `edge-case-finder` | 境界値・異常系の列挙 | ファイル・関数 |
-| ドキュメント | `doc-gen` | docstring / JSDoc / TSDoc 生成 | パス |
-| | `readme-update` | 差分に応じた README 更新 | base ブランチ |
-| | `changelog-writer` | CHANGELOG と次バージョン案 | タグ範囲 |
-| | `api-doc` | OpenAPI ドラフト生成 | パス |
-| リファクタリング | `refactor` | 重複排除・関数分割・責務整理 | パス |
-| | `type-strengthen` | TypeScript の型強化 | パス / tsconfig |
-| | `sql-optimize` | スロークエリ改善・インデックス設計 | .sql / ログ |
-| デプロイ・運用 | `deploy-checklist` | 本番デプロイ前チェックリスト | リポジトリ |
-| | `rollback-guide` | ロールバック手順書 | 戻し先バージョン |
-| | `env-check` | 環境変数の漏れ・差分検出 | .env 群 |
-| コミュニケーション・管理 | `commit-msg` | Conventional Commits メッセージ | ステージ済み差分 |
-| | `pr-description` | PR テンプレートに沿った説明文 | base ブランチ |
-| | `task-breakdown` | タスク分解と Issue 化 | 要件 |
+| Code review | `code-review` | Consistent review of readability, security and performance | Path / diff |
+| | `security-check` | Find risks from the OWASP Top 10 perspective | Path |
+| | `perf-review` | Point out N+1 queries, nested loops and inefficient queries | Path |
+| | `naming-review` | Check that naming conventions are consistent | Path |
+| Testing | `test-gen` | Generate unit test skeletons | File |
+| | `e2e-scenario` | Gherkin scenarios from a user story | Story |
+| | `edge-case-finder` | List boundary values and error cases | File, function |
+| Documentation | `doc-gen` | Generate docstrings / JSDoc / TSDoc | Path |
+| | `readme-update` | Update the README to match the diff | Base branch |
+| | `changelog-writer` | CHANGELOG and a suggested next version | Tag range |
+| | `api-doc` | Generate a draft OpenAPI spec | Path |
+| Refactoring | `refactor` | Remove duplication, split functions, reorganize responsibilities | Path |
+| | `type-strengthen` | Stricter TypeScript types | Path / tsconfig |
+| | `sql-optimize` | Improve slow queries, design indexes | .sql / log |
+| Deployment and operations | `deploy-checklist` | Checklist before a production deployment | Repository |
+| | `rollback-guide` | Rollback runbook | Version to roll back to |
+| | `env-check` | Detect missing and differing environment variables | .env files |
+| Communication and management | `commit-msg` | Conventional Commits messages | Staged diff |
+| | `pr-description` | Description that follows the PR template | Base branch |
+| | `task-breakdown` | Break down tasks and turn them into issues | Requirements |
 
-各スキルのバージョンは `scripts/skill_registry.py` の出力で確認する（本表には書かない。二重管理を避けるため）。
+Check each skill's version in the output of `scripts/skill_registry.py` (versions are left out of this table so they aren't maintained in two places).
 
-## ルーティング規則
-1. ユーザーがスキル名（`/xxx`）を指定した場合は、それを使う。本スキルは介入しない。
-2. 依頼が 1 つの目的なら、カタログの「用途」で最も近い子スキルを 1 つ選び、その SKILL.md の手順に従う。
-3. 依頼が複数の目的を含む、または下記ワークフローの名前・意図に一致する場合は、ワークフローを実行する。
-4. 該当する子スキルがない場合は、無理に当てはめず通常どおり対応する。新スキル化の候補なら最後に一言提案する。
+## Routing rules
+1. If the user names a skill (`/xxx`), use it. This skill stays out of the way.
+2. If the request has a single purpose, pick the one child skill whose "Purpose" in the catalog is closest and follow the steps in its SKILL.md.
+3. If the request has several purposes, or matches the name or intent of a workflow below, run the workflow.
+4. If no child skill fits, don't force one; handle the request as usual. If it would make a good new skill, mention that briefly at the end.
 
-選んだスキルは、実行前に 1 行で宣言する（例:「`security-check` で確認します」）。
+Announce the chosen skill in one line before running it (e.g. "Checking this with `security-check`").
 
-## ワークフロー
-各ステップは子スキルの SKILL.md の手順に従って実行する。前のステップで **High の指摘や検証エラーが出たら、次へ進まずにユーザーへ報告して判断を仰ぐ。**
+## Workflows
+Run each step by following the child skill's SKILL.md. **If a step produces a High finding or a validation error, don't move on: report it and ask the user how to proceed.**
 
-### A. PR 前チェック（「PR 出す前に一通り」）
-1. `code-review`（`checklist.md` を適用）
-2. `security-check` ※外部入力・認証・SQL に触れる変更がある場合
-3. `perf-review` ※ループ・DB アクセスに触れる変更がある場合
-4. `test-gen` / `edge-case-finder` ※テストが追加されていない場合
-5. `readme-update` / `doc-gen` ※公開 I/F・設定・依存が変わった場合
+### A. Pre-PR check ("run all the checks before I open a PR")
+1. `code-review` (applies `checklist.md`)
+2. `security-check` (conditional: the changes touch external input, authentication or SQL)
+3. `perf-review` (conditional: the changes touch loops or database access)
+4. `test-gen` / `edge-case-finder` (conditional: no tests were added)
+5. `readme-update` / `doc-gen` (conditional: public interfaces, settings or dependencies changed)
 6. `commit-msg` → `pr-description`
 
-### B. リリース準備（「リリース準備して」）
-1. `changelog-writer`（次バージョン案を確定させる。最終決定はユーザー）
+### B. Release preparation ("prepare a release")
+1. `changelog-writer` (settle the suggested next version; the user makes the final decision)
 2. `env-check`
-3. `deploy-checklist`（`env-check` の結果を反映）
-4. `rollback-guide`（戻し先 = 現行の本番バージョン）
+3. `deploy-checklist` (reflects the `env-check` results)
+4. `rollback-guide` (version to roll back to = the current production version)
 
-### C. 新機能の着手（「この機能を作りたい」）
+### C. Starting a new feature ("I want to build this feature")
 1. `task-breakdown`
-2. `e2e-scenario`（受け入れ条件からシナリオ化）
-3. `api-doc` ※API を追加・変更する場合
+2. `e2e-scenario` (turns acceptance criteria into scenarios)
+3. `api-doc` (conditional: an API is added or changed)
 
-### D. 品質改善（「技術的負債を減らしたい」）
-1. `refactor`（先に特性テストの有無を確認）
+### D. Quality improvement ("I want to reduce technical debt")
+1. `refactor` (first check whether characterization tests exist)
 2. `type-strengthen` ※TypeScript
-3. `sql-optimize` ※スロークエリがある場合
+3. `sql-optimize` (conditional: there are slow queries)
 4. `naming-review`
 
-条件付きステップ（※）を飛ばした場合は、飛ばした理由を最終報告に 1 行で書く。
+If you skip a conditional step, give the reason in one line in the final report.
 
-## 共通ルール（全子スキルに適用）
-- チーム規約は `code-review/checklist.md` が正。子スキルの指示と矛盾する場合は checklist.md を優先する。
-- 補助スクリプトの結果はヒューリスティック。そのまま結論にせず、Claude がコードを読んで確認する。
-- 外部への書き込み（コミット、PR / Issue 作成、デプロイ、本番 DB 操作）は実行しない。コマンドや本文を提示し、実行はユーザーが行う。
-- 秘密情報（`.env` の値、トークン）は会話やレポートに出さない。
+## Common rules (apply to every child skill)
+- `code-review/checklist.md` is the source of truth for team conventions. If a child skill contradicts it, checklist.md wins.
+- Helper script results are heuristic. Don't take them as conclusions; Claude reads the code to confirm them.
+- Don't write to anything external (commits, creating PRs or issues, deployments, production database operations). Present the command or text and let the user run it.
+- Never put secrets (`.env` values, tokens) in the conversation or in reports.
 
-## ワークフロー実行時の最終報告
+## Final report for a workflow
 ```markdown
-## <ワークフロー名> 結果
-| ステップ | スキル | 結果 | 要対応 |
+## <workflow name> results
+| Step | Skill | Result | Action needed |
 |---|---|---|---|
-| 1 | code-review | High 0 / Medium 2 | 2 件 |
-### 要対応の指摘（重大度順）
-### スキップしたステップと理由
-### 次のアクション
+| 1 | code-review | High 0 / Medium 2 | 2 |
+### Findings that need action (by severity)
+### Skipped steps and why
+### Next actions
 ```
 
-## 設計（OOP）: スキルレジストリ
-スキル群の整合性（名前・バージョン・スクリプトとの同期）を検査し、カタログを生成する補助スクリプト。
+## Design (OOP): skill registry
+A helper script that checks the skills for consistency (names, versions, sync with scripts) and generates the catalog.
 ```mermaid
 classDiagram
     class SemVer {+major +minor +patch +parse(s)$}
@@ -117,13 +117,13 @@ classDiagram
     SkillRegistry o-- SkillManifest
     SkillManifest --> SemVer
 ```
-- `SkillManifest` は SKILL.md の frontmatter と `scripts/*.py` の `__version__` を読み込む値オブジェクト。
-- 検査ルールは **Strategy** として追加可能（例: 「checklist.md の参照有無」ルールを足す）。
+- `SkillManifest` is a value object that reads the frontmatter of SKILL.md and `__version__` in `scripts/*.py`.
+- Check rules can be added as **Strategies** (e.g. a rule for whether checklist.md is referenced).
 
-## 実装（補助スクリプト: scripts/skill_registry.py）
+## Implementation (helper script: scripts/skill_registry.py)
 ```python
 #!/usr/bin/env python3
-"""dev-skills 補助スクリプト: スキル群の一覧表示と整合性チェック（名前・SemVer・スクリプト版数の同期）。"""
+"""dev-skills helper script: lists the skills and checks their consistency (names, SemVer, script versions)."""
 
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ class SemVer:
     def parse(cls, text: str) -> SemVer:
         m = cls._RE.match(text.strip())
         if not m:
-            raise ValueError(f"SemVer（MAJOR.MINOR.PATCH）ではありません: {text!r}")
+            raise ValueError(f"Not SemVer (MAJOR.MINOR.PATCH): {text!r}")
         return cls(*map(int, m.groups()))
 
     def __str__(self) -> str:
@@ -211,16 +211,16 @@ class ManifestRule(ABC):
 
 
 class NameRule(ManifestRule):
-    """name はディレクトリ名と一致し、小文字・数字・ハイフンのみ（64 文字以内）。"""
+    """The name matches the directory name and uses only lowercase letters, digits and hyphens (64 characters or fewer)."""
 
     _RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
     def check(self, m: SkillManifest) -> list[str]:
         errors = []
         if m.name != m.directory.name:
-            errors.append(f"name `{m.name}` がディレクトリ名 `{m.directory.name}` と不一致")
+            errors.append(f"name `{m.name}` does not match the directory name `{m.directory.name}`")
         if not self._RE.match(m.name) or len(m.name) > 64:
-            errors.append(f"name `{m.name}` は小文字英数字とハイフン、64 文字以内にする")
+            errors.append(f"name `{m.name}` must use lowercase letters, digits and hyphens, and be 64 characters or fewer")
         return errors
 
 
@@ -230,9 +230,9 @@ class DescriptionRule(ManifestRule):
 
     def check(self, m: SkillManifest) -> list[str]:
         if not m.description:
-            return ["description がない（自動選択されなくなる）"]
+            return ["description is missing (the skill will not be selected automatically)"]
         return (
-            [f"description が {len(m.description)} 文字（上限 {self.max_len}）"]
+            [f"description is {len(m.description)} characters long (limit {self.max_len})"]
             if len(m.description) > self.max_len
             else []
         )
@@ -248,11 +248,11 @@ class SemVerRule(ManifestRule):
 
 
 class ScriptVersionSyncRule(ManifestRule):
-    """補助スクリプトの __version__ は SKILL.md の version と一致させる（片方だけ上げる事故を防ぐ）。"""
+    """A helper script's __version__ must match the version in SKILL.md (so that neither is raised alone)."""
 
     def check(self, m: SkillManifest) -> list[str]:
         return [
-            f"scripts/{name} の __version__ {v or '(なし)'} が SKILL.md の {m.version} と不一致"
+            f"__version__ {v or '(none)'} in scripts/{name} does not match {m.version} in SKILL.md"
             for name, v in m.script_versions.items()
             if v != m.version
         ]
@@ -277,17 +277,17 @@ def main() -> int:
         "--root",
         type=Path,
         default=Path(__file__).resolve().parents[2],
-        help="skills ディレクトリ（既定: このスクリプトの 2 階層上）",
+        help="skills directory (default: two levels above this script)",
     )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     registry = SkillRegistry.discover(args.root)
     if args.command == "list":
-        print("| スキル | バージョン | スクリプト |\n|---|---|---|")
+        print("| Skill | Version | Scripts |\n|---|---|---|")
         for m in registry.manifests:
             print(f"| `{m.name}` | {m.version} | {', '.join(m.script_versions) or '-'} |")
         print(
-            f"\n合計 {len(registry.manifests)} スキル（子 {len(registry.children())}）",
+            f"\nTotal: {len(registry.manifests)} skills ({len(registry.children())} child skills)",
             file=sys.stderr,
         )
         return 0
@@ -295,7 +295,7 @@ def main() -> int:
         [NameRule(), DescriptionRule(), SemVerRule(), ScriptVersionSyncRule()]
     ).audit(registry)
     if not problems:
-        print(f"OK: {len(registry.manifests)} スキルすべて整合しています。")
+        print(f"OK: all {len(registry.manifests)} skills are consistent.")
         return 0
     for name, errors in problems.items():
         print(f"## {name}\n" + "\n".join(f"- {e}" for e in errors))
@@ -306,22 +306,22 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## バージョン管理（SemVer）
-**スキル単位で独立して版数を管理する。** 各スキルの `metadata.version` と、補助スクリプトの `__version__` は常に一致させる（`audit` で検査）。
+## Versioning (SemVer)
+**Each skill is versioned independently.** Always keep a skill's `metadata.version` and `__version__` in its helper script the same (checked by `audit`).
 
-| 変更内容 | 上げる桁 |
+| Change | Part to raise |
 |---|---|
-| 出力フォーマット・CLI 引数・終了コード・入力書式の非互換変更 | MAJOR |
-| ルール・対応言語・機能の後方互換な追加 | MINOR |
-| 誤検知修正・文言修正・ドキュメントの明確化 | PATCH |
+| Incompatible changes to the output format, CLI arguments, exit codes or input format | MAJOR |
+| Backward-compatible additions of rules, supported languages or features | MINOR |
+| False-positive fixes, wording fixes, clearer documentation | PATCH |
 
-本スキル（dev-skills）自体の版数:
-- MAJOR: ワークフローの手順・停止条件の非互換変更、子スキルの削除・改名
-- MINOR: 子スキルやワークフローの追加
-- PATCH: 文言・カタログ説明の修正
+For this skill (dev-skills) itself:
+- MAJOR: incompatible changes to workflow steps or stop conditions, removing or renaming child skills
+- MINOR: new child skills or workflows
+- PATCH: fixes to wording or catalog descriptions
 
-変更時は対象スキルの「バージョン履歴」表に 1 行追記し、`python3 .claude/skills/dev-skills/scripts/skill_registry.py audit` が通ることを確認する。
+When you change a skill, add a row to its version history table and make sure `python3 .claude/skills/dev-skills/scripts/skill_registry.py audit` passes.
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（20 スキルのハブ、4 ワークフロー、レジストリ監査） |
+| 1.0.0 | 2026-10-13 | Initial release (hub for 20 skills, 4 workflows, registry audit) |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test-gen 補助スクリプト: Python モジュールからテストの骨組みを生成する。"""
+"""test-gen helper script: generates test skeletons from a Python module."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ class PytestTemplate(TestTemplate):
     def class_open(self, cls: ClassSpec) -> str:
         return (
             f"class Test{cls.name}:\n    @pytest.fixture\n    def sut(self):\n"
-            f"        return {cls.name}()  # TODO: 依存をフェイクで注入"
+            f"        return {cls.name}()  # TODO: inject fakes for the dependencies"
         )
 
     def function_test(self, fn: FunctionSpec, owner: ClassSpec | None) -> str:
@@ -115,18 +115,18 @@ class PytestTemplate(TestTemplate):
         params = ", ".join(fn.params) or "dummy"
         lines = [
             f'{ind}@pytest.mark.parametrize("{params}, expected", [',
-            f'{ind}    pytest.param(..., ..., id="normal"),  # TODO: 正常系',
+            f'{ind}    pytest.param(..., ..., id="normal"),  # TODO: happy path',
             f"{ind}])",
             f"{deco}{ind}{kw} test_{fn.name}_returns_expected({self_arg}{params}, expected):",
             f"{ind}    assert {call} == expected"
-            + (f"  # 戻り値: {fn.returns}" if fn.returns else ""),
+            + (f"  # Returns: {fn.returns}" if fn.returns else ""),
         ]
         for exc in fn.raises:
             lines += [
                 "",
                 f"{deco}{ind}{kw} test_{fn.name}_raises_{exc.split('.')[-1].lower()}({self_arg.rstrip(', ')}):",
                 f"{ind}    with pytest.raises({exc}):",
-                f"{ind}        {call.replace('(' + ', '.join(fn.params) + ')', '(...)')}  # TODO: 例外を起こす入力",
+                f"{ind}        {call.replace('(' + ', '.join(fn.params) + ')', '(...)')}  # TODO: input that raises the exception",
             ]
         return "\n".join(lines)
 
@@ -136,7 +136,7 @@ class TestGenerator:
 
     def __init__(self, framework: str = "pytest") -> None:
         if framework not in self.TEMPLATES:
-            raise ValueError(f"未対応のフレームワーク: {framework}")
+            raise ValueError(f"Unsupported framework: {framework}")
         self.template = self.TEMPLATES[framework]()
         self.inspector = ModuleInspector()
 

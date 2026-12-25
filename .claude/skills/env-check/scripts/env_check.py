@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""env-check 補助スクリプト: 環境変数の定義・使用・環境間差分を検査する（値は出力しない）。"""
+"""env-check helper script: checks where environment variables are defined and used, and how environments differ (never prints values)."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ class EnvContext:
 class EnvIssue:
     check: str
     key: str
-    where: str  # 値は意図的に持たない
+    where: str  # Deliberately holds no value
 
 
 class EnvCheck(ABC):
@@ -93,7 +93,7 @@ class EnvCheck(ABC):
 
 
 class MissingInTargetCheck(EnvCheck):
-    name = "定義漏れ（example にあり環境にない）"
+    name = "Missing (in the example but not in the environment)"
 
     def run(self, ctx: EnvContext) -> list[EnvIssue]:
         return [
@@ -104,7 +104,7 @@ class MissingInTargetCheck(EnvCheck):
 
 
 class UndeclaredUsageCheck(EnvCheck):
-    name = "未宣言の使用（コードで参照、example にない）"
+    name = "Undeclared (used in code but not in the example)"
     IGNORED = {"NODE_ENV", "PATH", "HOME", "PORT", "CI", "TZ", "LANG", "PWD", "USER"}
 
     def run(self, ctx: EnvContext) -> list[EnvIssue]:
@@ -116,7 +116,7 @@ class UndeclaredUsageCheck(EnvCheck):
 
 
 class UnusedDeclarationCheck(EnvCheck):
-    name = "未使用の可能性（example にあり参照なし）"
+    name = "Possibly unused (in the example but never referenced)"
 
     def run(self, ctx: EnvContext) -> list[EnvIssue]:
         return [
@@ -126,9 +126,9 @@ class UnusedDeclarationCheck(EnvCheck):
 
 
 class ProductionSafetyCheck(EnvCheck):
-    """本番ファイルで、空値・ローカル向け値・プレースホルダ値・デバッグ有効化を検出する。"""
+    """Detects empty values, local-only values, placeholders and enabled debugging in production files."""
 
-    name = "本番の危険値の疑い"
+    name = "Possibly dangerous production value"
     _UNSAFE_VALUE = re.compile(
         r"localhost|127\.0\.0\.1|changeme|example|dummy|^xxx+$|^todo$", re.IGNORECASE
     )
@@ -163,14 +163,14 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--example", default=".env.example")
     parser.add_argument(
-        "--env", action="append", default=[], help="比較対象（複数可）。省略時は .env* を自動検出"
+        "--env", action="append", default=[], help="file to compare (repeatable). Detects .env* when omitted"
     )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     example_path = args.repo / args.example
     if not example_path.exists():
         print(
-            f"{example_path} がありません。まず定義ファイルの作成を提案してください。",
+            f"{example_path} does not exist. Suggest creating the definition file first.",
             file=sys.stderr,
         )
         return 2
@@ -193,9 +193,9 @@ def main() -> int:
         ]
     ).run(ctx)
     print(
-        f"比較対象: {', '.join(t.path.name for t in ctx.targets) or 'なし（コードとの照合のみ）'}\n"
+        f"Compared: {', '.join(t.path.name for t in ctx.targets) or 'none (checked against the code only)'}\n"
     )
-    print("| 検査 | キー | 場所 |\n|---|---|---|")
+    print("| Check | Key | Location |\n|---|---|---|")
     for i in issues:
         print(f"| {i.check} | `{i.key}` | {i.where} |")
     return 1 if any(i.check != UnusedDeclarationCheck.name for i in issues) else 0

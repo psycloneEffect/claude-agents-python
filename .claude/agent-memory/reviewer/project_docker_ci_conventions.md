@@ -1,18 +1,18 @@
 ---
 name: docker-ci-conventions
-description: Docker Engine ベース CI (Dockerfile/compose/workflows) の設計方針と、レビューで指摘した再発しやすい点
+description: Design policy for Docker Engine based CI (Dockerfile/compose/workflows), and review findings that tend to recur
 metadata:
   type: project
 ---
 
-方針: Docker Desktop は有償なので使わない。GitHub ホストランナー標準の Docker Engine、ローカルは WSL2 の Docker Engine。
-Linux コンテナは lint/mypy/pytest のみ。アプリは WASAPI 依存で Windows 専用、exe は Windows ランナーでビルドして v* タグで Release 添付。
+Policy: don't use Docker Desktop, because it is paid. Use the Docker Engine that comes with GitHub-hosted runners, and Docker Engine on WSL2 locally.
+Linux containers run only lint/mypy/pytest. The app depends on WASAPI and is Windows-only; the exe is built on a Windows runner and attached to a Release on v* tags.
 
-再発しやすい点 (2026-10-13 レビュー):
-- `docker compose run` はイメージが既にあると再ビルドしない。ソース変更後は `--build` が要る (古いイメージでテストが通る)。
-- GitHub 式 `${{ github.ref_name }}` をシェル本文に直接埋め込まない (env 経由にする)。
-- actions/cache 復元後の bind mount は所有者がランナー uid になる。コンテナ uid が異なるなら `chmod -R a+rwX` が必要 (非再帰の chmod は不足)。
-- `.dockerignore` の `*.py[cod]` / `*.egg-info/` はルート直下にしか効かない (サブディレクトリは `**/` が要る)。実害は小さい。
-- constraints.txt は Windows で pip freeze したもの。Linux 専用の推移依存は固定されない。Windows 専用パッケージが入っていても pip は無視するので問題なし。
+Findings that tend to recur (review on 2026-10-13):
+- `docker compose run` doesn't rebuild if the image already exists. After source changes, `--build` is needed (otherwise tests pass against the old image).
+- Don't embed GitHub expressions such as `${{ github.ref_name }}` directly in shell code (pass them through env).
+- After actions/cache restores a bind mount, it is owned by the runner's uid. If the container's uid differs, `chmod -R a+rwX` is needed (a non-recursive chmod isn't enough).
+- `*.py[cod]` / `*.egg-info/` in `.dockerignore` only apply at the root (subdirectories need `**/`). Little practical harm.
+- constraints.txt comes from pip freeze on Windows. Linux-only transitive dependencies aren't pinned. Windows-only packages in it are no problem, since pip ignores them.
 
-**How to apply:** CI/Docker 関連の差分では上記を最初に照合する。
+**How to apply:** For CI/Docker diffs, check against the list above first.

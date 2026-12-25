@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""api-doc 補助スクリプト: ルーティング定義から OpenAPI 3.1 ドラフトを生成する。"""
+"""api-doc helper script: generates an OpenAPI 3.1 draft from route definitions."""
 
 from __future__ import annotations
 
@@ -193,7 +193,7 @@ def main() -> int:
     for ep in endpoints:
         builder.add(ep)
     print(json.dumps(builder.build(), ensure_ascii=False, indent=2))
-    print(f"抽出エンドポイント数: {len(endpoints)}", file=sys.stderr)
+    print(f"Endpoints found: {len(endpoints)}", file=sys.stderr)
     return 0
 
 

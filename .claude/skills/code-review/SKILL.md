@@ -1,34 +1,34 @@
 ---
 name: code-review
-description: 可読性・セキュリティ・パフォーマンスの3観点でコードレビューを統一的に行う。「レビューして」「/code-review」で使用。
+description: Reviews code consistently from three angles - readability, security and performance. Use for "review this" or "/code-review".
 metadata:
   version: "1.1.0"
 ---
 
 # code-review
 
-## 概要
-レビュー観点（可読性・セキュリティ・パフォーマンス）を統一し、誰がレビューしても同じ粒度の指摘が出るようにする。機械的に判定できる部分は補助スクリプトで検出し、設計判断や文脈依存の指摘は Claude が行う。
+## Overview
+Makes reviews consistent across readability, security and performance, so that findings come out at the same level of detail whoever reviews. A helper script detects what can be judged mechanically; Claude handles design decisions and context-dependent findings.
 
-## 使うタイミング
-- PR・差分・指定ファイルのレビュー依頼
-- `/code-review [パス]`
+## When to use
+- Requests to review a PR, a diff or specific files
+- `/code-review [path]`
 
-## 手順
-1. 同じフォルダの `checklist.md` を読む。「§4 チーム固有の規約」と「§5 よくある指摘パターン」を最優先の観点とする。
-2. 対象を確定する（引数のパス、なければ `git diff --name-only` の変更ファイル）。
-3. Python ファイルが含まれる場合、下記スクリプトを `scripts/review.py` として実行し機械的な所見を得る。
-4. スクリプトの所見を起点に、Claude が `checklist.md` の §1〜§3 に沿って以下を確認する。
-   - 可読性: 責務の分離、命名の意図、コメントと実装の乖離
-   - セキュリティ: 入力検証、認可漏れ、秘密情報の扱い
-   - パフォーマンス: 計算量、I/O の回数、不要なアロケーション
-5. 「出力フォーマット」に従い、重大度順に報告する。指摘には必ず根拠（行番号）と修正案を付け、該当する checklist の項目番号（例: `T-01`, `P-02`）があれば併記する。重大度は checklist.md の定義に従う。
-6. 同じ指摘を 2 回以上した場合は、`checklist.md` の §4 か §5 への追記をユーザーに提案する（スキルを育てる）。
+## Steps
+1. Read `checklist.md` in the same folder. "§4 Team-specific conventions" and "§5 Common finding patterns" take top priority.
+2. Settle the target (the path argument, or else the changed files from `git diff --name-only`).
+3. If there are Python files, run the script below as `scripts/review.py` to get mechanical findings.
+4. Starting from the script's findings, Claude checks the following along §1 to §3 of `checklist.md`.
+   - Readability: separation of responsibilities, intent in names, comments that drifted from the code
+   - Security: input validation, missing authorization, handling of secrets
+   - Performance: complexity, number of I/O operations, unnecessary allocations
+5. Report in order of severity, following "Output format". Always give the evidence (line number) and a suggested fix, and add the checklist item number (e.g. `T-01`, `P-02`) if one applies. Severity follows the definitions in checklist.md.
+6. If you raise the same finding twice or more, suggest adding it to §4 or §5 of `checklist.md` (this is how the skill grows).
 
-## サポートファイル
-- `checklist.md`: チーム規約・よくある指摘パターン・重大度の定義（`dev-skills` 配下の全スキル共通）
+## Supporting files
+- `checklist.md`: team conventions, common finding patterns and severity definitions (shared by every skill under `dev-skills`)
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class Rule {<<abstract>> +check(SourceFile) list~Finding~}
@@ -41,14 +41,14 @@ classDiagram
     CodeReviewer --> Finding
     MarkdownReporter --> Finding
 ```
-- **Strategy パターン**: 観点ごとのルールを `Rule` のサブクラスとして差し替え可能にする。
-- **開放閉鎖原則**: 新ルール追加は `Rule` を継承して `CodeReviewer` に渡すだけで、既存コードを変更しない。
-- `Finding` / `SourceFile` は不変（frozen dataclass）。
+- **Strategy pattern**: the rules for each angle are interchangeable subclasses of `Rule`.
+- **Open-closed principle**: to add a rule, subclass `Rule` and pass it to `CodeReviewer`; existing code doesn't change.
+- `Finding` / `SourceFile` are immutable (frozen dataclasses).
 
-## 実装（補助スクリプト: scripts/review.py）
+## Implementation (helper script: scripts/review.py)
 ```python
 #!/usr/bin/env python3
-"""code-review 補助スクリプト: Python ソースを静的解析し所見を Markdown で出力する。"""
+"""code-review helper script: statically analyzes Python source and prints findings as Markdown."""
 
 from __future__ import annotations
 
@@ -72,9 +72,9 @@ class Severity(Enum):
 
 
 class Category(Enum):
-    READABILITY = "可読性"
-    SECURITY = "セキュリティ"
-    PERFORMANCE = "パフォーマンス"
+    READABILITY = "Readability"
+    SECURITY = "Security"
+    PERFORMANCE = "Performance"
 
 
 @dataclass(frozen=True)
@@ -127,7 +127,7 @@ class LongFunctionRule(Rule):
                         self._finding(
                             src,
                             node.lineno,
-                            f"関数 `{node.name}` が {length} 行（上限 {self.max_lines}）。分割を検討",
+                            f"Function `{node.name}` is {length} lines long (limit {self.max_lines}). Consider splitting it",
                         )
                     )
         return out
@@ -157,7 +157,7 @@ class DeepNestingRule(Rule):
                     self._finding(
                         src,
                         child.lineno,
-                        f"ネストが {d} 段（上限 {self.max_depth}）。早期 return を検討",
+                        f"Nesting is {d} levels deep (limit {self.max_depth}). Consider early returns",
                     )
                 )
                 continue
@@ -172,7 +172,7 @@ class HardcodedSecretRule(Rule):
 
     def check(self, src: SourceFile) -> list[Finding]:
         return [
-            self._finding(src, no, "秘密情報のハードコードの疑い。環境変数か Secret Manager へ")
+            self._finding(src, no, "Possible hard-coded secret. Move it to an environment variable or a secret manager")
             for no, line in enumerate(src.text.splitlines(), 1)
             if self._PATTERN.search(line)
         ]
@@ -190,7 +190,7 @@ class NestedLoopRule(Rule):
                     if inner is not outer and isinstance(inner, self._LOOPS):
                         out.append(
                             self._finding(
-                                src, inner.lineno, "多重ループ。dict/set による O(n) 化を検討"
+                                src, inner.lineno, "Nested loops. Consider a dict/set to make this O(n)"
                             )
                         )
                         break
@@ -218,8 +218,8 @@ class CodeReviewer:
 class MarkdownReporter:
     def render(self, findings: list[Finding]) -> str:
         if not findings:
-            return "機械的に検出された所見はありません。"
-        rows = ["| 重大度 | 観点 | 場所 | ルール | 内容 |", "|---|---|---|---|---|"]
+            return "No findings were detected mechanically."
+        rows = ["| Severity | Aspect | Location | Rule | Details |", "|---|---|---|---|---|"]
         rows += [
             f"| {f.severity.value} | {f.category.value} | {f.path}:{f.line} | {f.rule_id} | {f.message} |"
             for f in findings
@@ -250,29 +250,29 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## レビュー結果: <対象>
-### サマリー
+## Review: <target>
+### Summary
 High: n / Medium: n / Low: n
-### 指摘
-| 重大度 | 観点 | 場所 | 内容 | 修正案 | checklist |
-### 良い点
-- （1〜3点）
+### Findings
+| Severity | Aspect | Location | Finding | Suggested fix | Checklist |
+### Good points
+- (one to three)
 ```
 
-## 制約・注意
-- スクリプトは Python 専用のヒューリスティック。他言語は Claude が同じ観点で目視レビューする。
-- 検出は誤検知・見逃しを含む。スクリプト結果をそのまま結論にしない。
-- 終了コード: High があれば 1（CI での利用を想定）。
+## Constraints and notes
+- The script is a heuristic for Python only. For other languages, Claude reviews by reading, from the same angles.
+- Detection includes false positives and misses. Don't take the script's results as conclusions.
+- Exit code: 1 if there is a High finding (intended for use in CI).
 
-## バージョン管理（SemVer）
-- MAJOR: 出力フォーマット・CLI 引数・終了コードの非互換変更
-- MINOR: ルール追加など後方互換な機能追加
-- PATCH: 誤検知修正・文言修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the output format, CLI arguments or exit codes
+- MINOR: backward-compatible additions such as new rules
+- PATCH: false-positive fixes and wording changes
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.2.0 | 2026-10-13 | `checklist.md` §5 に P-03・P-04 を追加（スクリプトは変更なし） |
-| 1.1.0 | 2026-10-13 | サポートファイル `checklist.md` を追加し、手順で参照・項目番号を併記するよう変更 |
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.2.0 | 2026-10-13 | Added P-03 and P-04 to §5 of `checklist.md` (no change to the script) |
+| 1.1.0 | 2026-10-13 | Added the supporting file `checklist.md`; the steps now refer to it and findings cite its item numbers |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

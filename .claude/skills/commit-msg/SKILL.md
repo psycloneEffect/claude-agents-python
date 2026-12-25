@@ -1,30 +1,30 @@
 ---
 name: commit-msg
-description: ステージ済みの変更内容から Conventional Commits 規約に沿ったコミットメッセージを生成する。「コミットメッセージ作って」「/commit-msg」で使用。
+description: Generates a commit message that follows Conventional Commits from the staged changes. Use for "write a commit message" or "/commit-msg".
 metadata:
   version: "1.0.0"
 ---
 
 # commit-msg
 
-## 概要
-`git diff --cached` の変更ファイルからコミット種別（feat / fix / docs / test / ci / build / refactor / chore）とスコープを推定し、規約に沿ったメッセージの枠を作る。件名の「何を・なぜ」は Claude が差分本文を読んで書く。生成したメッセージは規約チェックを通してから提示する。
+## Overview
+Infers the commit type (feat / fix / docs / test / ci / build / refactor / chore) and scope from the files in `git diff --cached` and builds a message template that follows the convention. Claude reads the diff itself and writes the "what and why" of the subject. The message is checked against the convention before it is presented.
 
-## 使うタイミング
-- コミット直前
+## When to use
+- Right before committing
 - `/commit-msg`
 
-## 手順
-1. ステージ済みの変更がなければ、その旨を伝えて終了する（勝手に `git add` しない）。
-2. 下記スクリプトを `scripts/commit_msg.py` として実行し、推定種別・スコープ・テンプレートを得る。
-3. Claude が `git diff --cached` を読み、以下を書く。
-   - 件名: 命令形・現在形、何をしたか（72 文字以内、末尾に句点なし）
-   - 本文: なぜ変更したか、代替案を採らなかった理由（必要な場合のみ）
-   - 破壊的変更があれば `!` と `BREAKING CHANGE:` フッター
-4. 変更が複数の目的を含む場合は、コミット分割を提案する。
-5. `--validate "<メッセージ>"` で規約チェックし、メッセージを提示する。**コミットの実行はユーザーが行う。**
+## Steps
+1. If nothing is staged, say so and stop (don't run `git add` on your own).
+2. Run the script below as `scripts/commit_msg.py` to get the inferred type, scope and template.
+3. Claude reads `git diff --cached` and writes the following.
+   - Subject: what was done, in the imperative present tense (72 characters or fewer, no trailing period)
+   - Body: why the change was made and why alternatives were rejected (only when needed)
+   - For breaking changes, `!` and a `BREAKING CHANGE:` footer
+4. If the changes serve several purposes, suggest splitting the commit.
+5. Check the message with `--validate "<message>"` and present it. **The user runs the commit.**
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class StagedChange {+status +path}
@@ -42,13 +42,13 @@ classDiagram
     CommitMsgService --> TypeInferer
     CommitMsgService --> CommitMessage
 ```
-- **Chain of Responsibility**: 種別推定ルールを優先順に評価し、最初に結論を出したものを採用。どれも該当しなければ Claude の判断に委ねる。
-- `CommitMessage` は**値オブジェクト**で、自身の規約検証（`validate`）を持つ。
+- **Chain of Responsibility**: type inference rules are evaluated in priority order and the first conclusion wins. If none applies, it is left to Claude.
+- `CommitMessage` is a **value object** that validates itself against the convention (`validate`).
 
-## 実装（補助スクリプト: scripts/commit_msg.py）
+## Implementation (helper script: scripts/commit_msg.py)
 ```python
 #!/usr/bin/env python3
-"""commit-msg 補助スクリプト: ステージ済み変更から Conventional Commits の枠を作り、規約を検証する。"""
+"""commit-msg helper script: drafts a Conventional Commits message from staged changes and validates messages."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 __version__ = "1.0.0"
-FENCE = "`" * 3  # Markdown のコードフェンス（本ファイルのフェンスを壊さないよう文字列で生成）
+FENCE = "`" * 3  # Markdown code fence (built as a string so that it doesn't break this file's own fences)
 ALLOWED_TYPES = (
     "feat",
     "fix",
@@ -158,7 +158,7 @@ class BuildOnlyRule(_AllMatchRule):
 
 
 class NewFeatureRule(TypeRule):
-    """ソースファイルの新規追加を含む場合は feat の可能性が高い（確定ではない）。"""
+    """If new source files are added, feat is likely (but not certain)."""
 
     def infer(self, changes: list[StagedChange]) -> str | None:
         src = [
@@ -178,7 +178,7 @@ class TypeInferer:
             result = rule.infer(changes)
             if result:
                 return result
-        return "<feat|fix|refactor|perf を差分から判断>"
+        return "<feat|fix|refactor|perf: decide from the diff>"
 
 
 class ScopeInferer:
@@ -193,7 +193,7 @@ class ScopeInferer:
         if not counter:
             return None
         scope, count = counter.most_common(1)[0]
-        return scope if count == len(changes) else None  # 複数領域にまたがるならスコープなし
+        return scope if count == len(changes) else None  # No scope if the changes span several areas
 
 
 @dataclass(frozen=True)
@@ -213,20 +213,20 @@ class CommitMessage:
         header, _, body = text.strip().partition("\n")
         m = cls._HEADER.match(header)
         if not m:
-            raise ValueError("ヘッダーが `type(scope): subject` 形式ではありません")
+            raise ValueError("The header is not in the form `type(scope): subject`")
         breaking = bool(m["bang"]) or "BREAKING CHANGE:" in body
         return cls(m["type"], m["scope"], m["subject"], breaking, body.strip())
 
     def validate(self) -> list[str]:
         errors = []
         if self.type not in ALLOWED_TYPES:
-            errors.append(f"type `{self.type}` は許可リスト外: {', '.join(ALLOWED_TYPES)}")
+            errors.append(f"type `{self.type}` is not in the allowed list: {', '.join(ALLOWED_TYPES)}")
         if len(self.header) > 72:
-            errors.append(f"ヘッダーが {len(self.header)} 文字（推奨 72 以内）")
+            errors.append(f"The header is {len(self.header)} characters long (72 or fewer recommended)")
         if self.subject.endswith((".", "。")):
-            errors.append("件名末尾の句点は不要")
+            errors.append("The subject should not end with a period")
         if self.subject[:1].isupper() and self.subject[:1].isascii():
-            errors.append("英語の件名は小文字で始める慣習（プロジェクト規約を優先）")
+            errors.append("English subjects conventionally start in lowercase (project conventions take precedence)")
         return errors
 
     @property
@@ -249,8 +249,8 @@ class CommitMsgService:
         msg = CommitMessage(
             self.type_inferer.infer(changes),
             self.scope_inferer.infer(changes),
-            "<命令形で何をしたか>",
-            body="<なぜ変更したか（必要な場合）>",
+            "<what was done, in the imperative>",
+            body="<why it was changed (if needed)>",
         )
         return changes, msg
 
@@ -258,7 +258,7 @@ class CommitMsgService:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."))
-    parser.add_argument("--validate", metavar="MESSAGE", help="メッセージの規約チェックのみ行う")
+    parser.add_argument("--validate", metavar="MESSAGE", help="only check a message against the convention")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     if args.validate is not None:
@@ -278,14 +278,14 @@ def main() -> int:
     try:
         changes, msg = service.draft(args.repo)
     except subprocess.CalledProcessError as exc:
-        print(f"git の実行に失敗: {exc.stderr.strip()}", file=sys.stderr)
+        print(f"Failed to run git: {exc.stderr.strip()}", file=sys.stderr)
         return 2
     if not changes:
-        print("ステージされた変更がありません。", file=sys.stderr)
+        print("There are no staged changes.", file=sys.stderr)
         return 1
-    print("## ステージ済み変更")
+    print("## Staged changes")
     print("\n".join(f"- {c.status} {c.path}" for c in changes))
-    print(f"\n## テンプレート\n{FENCE}\n{msg.render()}\n{FENCE}")
+    print(f"\n## Template\n{FENCE}\n{msg.render()}\n{FENCE}")
     return 0
 
 
@@ -293,24 +293,24 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```text
 feat(auth): add SSO login via OIDC
 
-既存のパスワード認証に加えて、社内 IdP 連携のため OIDC を追加。
+Add OIDC alongside the existing password authentication to integrate with the company IdP.
 ```
-- 日本語・英語はリポジトリの既存コミット（`git log -20 --oneline`）の言語に合わせる。
+- Write in the language of the repository's existing commits (`git log -20 --oneline`).
 
-## 制約・注意
-- 種別推定はファイルパスのみに基づく。`fix` と `refactor` の区別は差分の内容を読まないと判断できない。
-- `git commit` は実行しない（ユーザーの確認が必要な操作のため）。
-- commitlint 等の設定がリポジトリにある場合は、その規約を優先する。
+## Constraints and notes
+- The type is inferred from file paths only. Telling `fix` from `refactor` requires reading the diff.
+- Don't run `git commit` (it needs the user's confirmation).
+- If the repository has commitlint or similar settings, those conventions take precedence.
 
-## バージョン管理（SemVer）
-- MAJOR: 許可 type やヘッダー規約の非互換変更
-- MINOR: 推定ルールの追加
-- PATCH: 推定・検証ロジックの修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the allowed types or header convention
+- MINOR: new inference rules
+- PATCH: fixes to inference or validation
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

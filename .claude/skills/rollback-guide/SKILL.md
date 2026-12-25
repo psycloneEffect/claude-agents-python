@@ -1,26 +1,26 @@
 ---
 name: rollback-guide
-description: 障害発生時のロールバック手順（ランブック）を生成する。「ロールバック手順」「切り戻し」「/rollback-guide」で使用。
+description: Generates a rollback procedure (runbook) for incidents. Use for "rollback procedure", "roll back the release" or "/rollback-guide".
 metadata:
   version: "1.0.0"
 ---
 
 # rollback-guide
 
-## 概要
-リポジトリのデプロイ方式（Kubernetes / Docker Compose / Git タグ + サーバー）と DB マイグレーションツールを検出し、切り戻しのランブックを生成する。障害時に迷わないよう、判断基準 → 実行コマンド → 確認手順を 1 本の手順書にまとめる。**コマンドは生成するのみで、Claude は実行しない。**
+## Overview
+Detects the repository's deployment method (Kubernetes / Docker Compose / Git tag + server) and DB migration tool and generates a rollback runbook. It puts the decision criteria, the commands to run and the verification steps into one document, so nobody has to hesitate during an incident. **Commands are only generated; Claude doesn't run them.**
 
-## 使うタイミング
-- リリース前のランブック準備（推奨）、障害発生中の手順確認
-- `/rollback-guide [--to <戻し先バージョン>]`
+## When to use
+- Preparing a runbook before a release (recommended), checking the procedure during an incident
+- `/rollback-guide [--to <target-version>]`
 
-## 手順
-1. 下記スクリプトを `scripts/rollback_guide.py` として実行し、ランブックの骨組みを生成する。
-2. Claude がプレースホルダ（`<namespace>` `<deployment>` など）を、リポジトリのマニフェストや CI 設定から埋める。不明なものは推測せず残す。
-3. DB マイグレーションを含むリリースでは、**コードだけ戻すと新スキーマと旧コードの不整合が起きないか** を差分から判定し、明記する。
-4. 障害対応中に呼ばれた場合は、まず「ロールバックすべきか（ロールフォワードで直せるか）」の判断材料を簡潔に示す。
+## Steps
+1. Run the script below as `scripts/rollback_guide.py` to generate a runbook skeleton.
+2. Claude fills in the placeholders (`<namespace>`, `<deployment>`, etc.) from the repository's manifests and CI settings. Leave anything unknown as it is instead of guessing.
+3. For releases that include a DB migration, work out from the diff **whether rolling back only the code would leave old code running against the new schema**, and state it clearly.
+4. If called during an incident, first show briefly what's needed to decide whether to roll back (or whether rolling forward would fix it).
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class RollbackContext {+version +strategy +migration +detect(root, version)$}
@@ -36,13 +36,13 @@ classDiagram
     RollbackContext --> MigrationRollback
     RunbookRenderer --> RollbackContext
 ```
-- デプロイ方式とマイグレーションツールを独立した **Strategy** 階層とし、組み合わせで手順を構成する。
-- 検出は優先順位付きリストで最初に一致したものを採用（**Chain of Responsibility**）。
+- Deployment methods and migration tools are independent **Strategy** hierarchies that are combined into the steps.
+- Detection uses the first match in a prioritized list (**Chain of Responsibility**).
 
-## 実装（補助スクリプト: scripts/rollback_guide.py）
+## Implementation (helper script: scripts/rollback_guide.py)
 ```python
 #!/usr/bin/env python3
-"""rollback-guide 補助スクリプト: デプロイ方式を検出してロールバック手順書を生成する。"""
+"""rollback-guide helper script: detects the deployment method and generates a rollback runbook."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 __version__ = "1.0.0"
-FENCE = "`" * 3  # Markdown のコードフェンス（本ファイルのフェンスを壊さないよう文字列で生成）
+FENCE = "`" * 3  # Markdown code fence (built as a string so that it doesn't break this file's own fences)
 
 
 @dataclass(frozen=True)
@@ -85,22 +85,22 @@ class KubernetesStrategy(RollbackStrategy):
     def steps(self, version: str) -> list[Step]:
         return [
             Step(
-                "リビジョン履歴を確認",
+                "Check the revision history",
                 "kubectl rollout history deployment/<deployment> -n <namespace>",
             ),
             Step(
-                "直前のリビジョンへ戻す",
+                "Roll back to the previous revision",
                 "kubectl rollout undo deployment/<deployment> -n <namespace>",
-                f"特定リビジョンへは --to-revision=<rev>。Helm 管理なら helm rollback <release> <rev>（戻し先: {version}）",
+                f"For a specific revision use --to-revision=<rev>. If managed by Helm, use helm rollback <release> <rev> (roll back to: {version})",
             ),
             Step(
-                "ロールアウト完了を待つ",
+                "Wait for the rollout to finish",
                 "kubectl rollout status deployment/<deployment> -n <namespace> --timeout=5m",
             ),
             Step(
-                "稼働イメージを確認",
+                "Check the running image",
                 "kubectl get deployment/<deployment> -n <namespace> -o jsonpath='{.spec.template.spec.containers[*].image}'",
-                "GitOps（Argo CD 等）運用の場合、クラスタ直接変更は同期で巻き戻される。Git 側を revert する",
+                "With GitOps (Argo CD, etc.), direct changes to the cluster are undone by the next sync. Revert in Git instead",
             ),
         ]
 
@@ -114,34 +114,34 @@ class ComposeStrategy(RollbackStrategy):
     def steps(self, version: str) -> list[Step]:
         return [
             Step(
-                "戻し先イメージタグを指定",
+                "Set the image tag to roll back to",
                 f"export IMAGE_TAG={version}",
-                "compose ファイルがタグを変数参照している前提",
+                "Assumes that the compose file reads the tag from a variable",
             ),
-            Step("イメージ取得", "docker compose pull"),
-            Step("再作成して起動", "docker compose up -d --no-build"),
-            Step("状態確認", "docker compose ps && docker compose logs --tail=100"),
+            Step("Pull the image", "docker compose pull"),
+            Step("Recreate and start", "docker compose up -d --no-build"),
+            Step("Check the status", "docker compose ps && docker compose logs --tail=100"),
         ]
 
 
 class GitTagStrategy(RollbackStrategy):
-    label = "Git タグ + サーバー"
+    label = "Git tag + server"
 
     def detect(self, root: Path) -> bool:
         return (root / ".git").exists()
 
     def steps(self, version: str) -> list[Step]:
         return [
-            Step("戻し先タグを確認", f"git fetch --tags && git rev-parse {version}"),
+            Step("Check the tag to roll back to", f"git fetch --tags && git rev-parse {version}"),
             Step(
-                "戻し先をデプロイ",
-                f"<デプロイコマンド> --ref {version}",
-                "CI/CD のデプロイジョブを戻し先タグで再実行するのが望ましい（手作業のビルドを避ける）",
+                "Deploy the version to roll back to",
+                f"<deploy command> --ref {version}",
+                "Preferably rerun the CI/CD deployment job with that tag (avoid manual builds)",
             ),
             Step(
-                "恒久対応",
-                "git revert <問題のコミット>",
-                "main を revert して次回デプロイで再発しないようにする",
+                "Permanent fix",
+                "git revert <offending commit>",
+                "Revert on main so that the next deployment doesn't bring the problem back",
             ),
         ]
 
@@ -164,11 +164,11 @@ class AlembicRollback(MigrationRollback):
 
     def steps(self) -> list[Step]:
         return [
-            Step("現在のリビジョン確認", "alembic current"),
+            Step("Check the current revision", "alembic current"),
             Step(
-                "1 つ前へダウングレード",
+                "Downgrade by one revision",
                 "alembic downgrade -1",
-                "downgrade() が実装済みか事前に確認",
+                "Check beforehand that downgrade() is implemented",
             ),
         ]
 
@@ -181,11 +181,11 @@ class RailsRollback(MigrationRollback):
 
     def steps(self) -> list[Step]:
         return [
-            Step("マイグレーション状態確認", "bin/rails db:migrate:status"),
+            Step("Check the migration status", "bin/rails db:migrate:status"),
             Step(
-                "ロールバック",
+                "Roll back",
                 "bin/rails db:rollback STEP=<n>",
-                "irreversible なマイグレーションは不可",
+                "Not possible for irreversible migrations",
             ),
         ]
 
@@ -199,10 +199,10 @@ class PrismaRollback(MigrationRollback):
     def steps(self) -> list[Step]:
         return [
             Step(
-                "前方修正（ロールフォワード）を検討",
+                "Consider a fix going forward (roll-forward)",
                 None,
-                "Prisma Migrate は自動のダウンマイグレーションを持たない。逆 SQL を用意して適用後、"
-                "`prisma migrate resolve --rolled-back <migration>` で履歴を整合させる",
+                "Prisma Migrate has no automatic down migrations. Prepare and apply the reverse SQL, then "
+                "bring the history in line with `prisma migrate resolve --rolled-back <migration>`",
             )
         ]
 
@@ -231,30 +231,30 @@ class RollbackContext:
 class RunbookRenderer:
     def render(self, ctx: RollbackContext) -> str:
         out = [
-            f"# ロールバック手順書（戻し先: {ctx.version}）",
+            f"# Rollback runbook (roll back to: {ctx.version})",
             "",
-            f"- デプロイ方式: {ctx.strategy.label if ctx.strategy else '不明（要確認）'}",
-            f"- マイグレーション: {ctx.migration.label if ctx.migration else 'なし / 不明'}",
+            f"- Deployment method: {ctx.strategy.label if ctx.strategy else 'unknown (needs checking)'}",
+            f"- Migrations: {ctx.migration.label if ctx.migration else 'none / unknown'}",
             "",
-            "## 0. 判断基準",
-            "- [ ] エラーレート / レイテンシが閾値を超えている（閾値: <記入>）",
-            "- [ ] ロールフォワード（修正版デプロイ）より早く安全に戻せる",
-            "- [ ] 判断者: <記入>　実行者: <記入>　連絡先: <記入>",
+            "## 0. Decision criteria",
+            "- [ ] Error rate / latency is above the threshold (threshold: <fill in>)",
+            "- [ ] Rolling back is faster and safer than rolling forward (deploying a fix)",
+            "- [ ] Decided by: <fill in> / Carried out by: <fill in> / Contact: <fill in>",
         ]
         sections = []
         if ctx.migration:
             sections.append(
-                ("DB の切り戻し（アプリより先か後かを差分から判断）", ctx.migration.steps())
+                ("Roll back the DB (decide from the diff whether before or after the app)", ctx.migration.steps())
             )
         if ctx.strategy:
-            sections.append(("アプリケーションの切り戻し", ctx.strategy.steps(ctx.version)))
+            sections.append(("Roll back the application", ctx.strategy.steps(ctx.version)))
         sections.append(
             (
-                "確認",
+                "Verify",
                 [
-                    Step("主要導線のスモークテスト"),
-                    Step("エラーレートが平常値に戻ったことを確認"),
-                    Step("関係者へ完了連絡し、ポストモーテムを起票"),
+                    Step("Run smoke tests on the main user flows"),
+                    Step("Confirm that the error rate is back to normal"),
+                    Step("Tell the people involved that it is done, and open a postmortem"),
                 ],
             )
         )
@@ -272,7 +272,7 @@ class RunbookRenderer:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."))
-    parser.add_argument("--to", dest="target", default="<戻し先バージョン>")
+    parser.add_argument("--to", dest="target", default="<version to roll back to>")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     ctx = RollbackContext.detect(
@@ -289,19 +289,19 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
-- `docs/runbooks/rollback-<version>.md` として保存できる Markdown 手順書（判断基準 → DB → アプリ → 確認）
+## Output format
+- A Markdown runbook that can be saved as `docs/runbooks/rollback-<version>.md` (decision criteria → database → application → verification)
 
-## 制約・注意
-- 生成コマンドは本番環境に影響する。**Claude は実行せず、ユーザーが内容を確認して実行する。**
-- マイグレーションとアプリを戻す順序は変更内容次第（カラム追加のみなら通常アプリ先、削除・リネームを伴う場合は要検討）。機械的に決めない。
-- 検出は優先順位順で最初の一致のみ。複数方式の併用は Claude が補足する。
+## Constraints and notes
+- The generated commands affect production. **Claude doesn't run them; the user reviews and runs them.**
+- Whether to roll back the migration or the application first depends on the changes (usually the application first if columns were only added; think it through if anything was deleted or renamed). Don't decide mechanically.
+- Detection stops at the first match in priority order. Claude fills in the gaps when several methods are combined.
 
-## バージョン管理（SemVer）
-- MAJOR: 手順書構成の非互換変更
-- MINOR: デプロイ方式・マイグレーションツールの追加
-- PATCH: コマンド・文言の修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the runbook structure
+- MINOR: new deployment methods or migration tools
+- PATCH: fixes to commands or wording
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

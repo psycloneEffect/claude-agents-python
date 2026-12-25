@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pr-description 補助スクリプト: PR テンプレートに沿って説明文の下書きを作る。"""
+"""pr-description helper script: drafts a description that follows the PR template."""
 
 from __future__ import annotations
 
@@ -19,15 +19,15 @@ TEMPLATE_CANDIDATES = (
     "pull_request_template.md",
     ".github/PULL_REQUEST_TEMPLATE/default.md",
 )
-DEFAULT_TEMPLATE = """## 概要
+DEFAULT_TEMPLATE = """## Summary
 
-## 変更内容
+## Changes
 
-## テスト
+## Tests
 
-## 関連 Issue
+## Related issues
 
-## レビュー観点
+## Review focus
 """
 
 
@@ -68,8 +68,8 @@ class PrContext:
     @property
     def issues(self) -> list[str]:
         text = " ".join([self.branch, *self.commits])
-        keys = re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", text)  # Jira 形式: PROJ-123
-        numbers = [f"#{n}" for n in re.findall(r"(?<![\w-])#(\d+)\b", text)]  # GitHub 形式: #123
+        keys = re.findall(r"\b[A-Z][A-Z0-9]+-\d+\b", text)  # Jira style: PROJ-123
+        numbers = [f"#{n}" for n in re.findall(r"(?<![\w-])#(\d+)\b", text)]  # GitHub style: #123
         return list(dict.fromkeys(keys + numbers))
 
 
@@ -86,7 +86,7 @@ class PrTemplate:
 
     @classmethod
     def parse(cls, text: str) -> PrTemplate:
-        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)  # 記入ガイドのコメントは除去
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)  # Drop comments that explain how to fill it in
         parts = re.split(r"^(#{1,3} .+)$", text, flags=re.MULTILINE)
         tpl = cls(parts[0].strip())
         for i in range(1, len(parts), 2):
@@ -118,18 +118,18 @@ class SummaryFiller(SectionFiller):
     keywords = ("概要", "summary", "description", "背景", "why", "目的")
 
     def fill(self, section: Section, ctx: PrContext) -> str:
-        return "TODO: なぜこの変更が必要か（背景・目的）を 2〜3 文で"
+        return "TODO: why this change is needed (background, purpose), in 2 or 3 sentences"
 
 
 class ChangesFiller(SectionFiller):
     keywords = ("変更", "changes", "what", "内容")
 
     def fill(self, section: Section, ctx: PrContext) -> str:
-        labels = {"A": "追加", "M": "変更", "D": "削除", "R": "移動"}
-        commits = "\n".join(f"- {c}" for c in ctx.commits) or "- （コミットなし）"
+        labels = {"A": "Added", "M": "Modified", "D": "Deleted", "R": "Renamed"}
+        commits = "\n".join(f"- {c}" for c in ctx.commits) or "- (no commits)"
         files = "\n".join(f"- {labels.get(s, s)}: `{p}`" for s, p in ctx.files[:30])
-        more = f"\n- ほか {len(ctx.files) - 30} ファイル" if len(ctx.files) > 30 else ""
-        return f"{commits}\n\n<details><summary>変更ファイル（{len(ctx.files)}）</summary>\n\n{files}{more}\n</details>"
+        more = f"\n- and {len(ctx.files) - 30} more files" if len(ctx.files) > 30 else ""
+        return f"{commits}\n\n<details><summary>Changed files ({len(ctx.files)})</summary>\n\n{files}{more}\n</details>"
 
 
 class TestingFiller(SectionFiller):
@@ -143,19 +143,19 @@ class TestingFiller(SectionFiller):
         ]
         added = (
             "\n".join(f"- `{p}`" for p in test_files)
-            or "- テストファイルの変更なし（TODO: 理由または手動確認手順）"
+            or "- No test files changed (TODO: the reason, or manual verification steps)"
         )
         keep = (
             f"\n\n{section.body}" if "- [" in section.body else ""
-        )  # テンプレートのチェックリストは保持
-        return f"変更・追加したテスト:\n{added}{keep}"
+        )  # Keep the checklist from the template
+        return f"Tests changed or added:\n{added}{keep}"
 
 
 class IssueFiller(SectionFiller):
     keywords = ("issue", "関連", "related", "ticket", "チケット")
 
     def fill(self, section: Section, ctx: PrContext) -> str:
-        return "\n".join(f"- {i}" for i in ctx.issues) or "- TODO: 関連 Issue（なければ「なし」）"
+        return "\n".join(f"- {i}" for i in ctx.issues) or "- TODO: related issues (\"None\" if there are none)"
 
 
 class PrDescriptionBuilder:
@@ -181,7 +181,7 @@ def main() -> int:
     try:
         ctx = PrContext(git.branch(), git.commits(args.base), git.changed_files(args.base))
     except subprocess.CalledProcessError as exc:
-        print(f"git の実行に失敗: {exc.stderr.strip()}", file=sys.stderr)
+        print(f"Failed to run git: {exc.stderr.strip()}", file=sys.stderr)
         return 2
     builder = PrDescriptionBuilder(
         [SummaryFiller(), ChangesFiller(), TestingFiller(), IssueFiller()]

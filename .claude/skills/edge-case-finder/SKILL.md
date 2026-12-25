@@ -1,29 +1,29 @@
 ---
 name: edge-case-finder
-description: 関数の引数型から境界値・異常系・例外パターンを列挙する。「境界値を洗い出して」「エッジケース」「/edge-case-finder」で使用。
+description: Lists boundary values, error cases and exception patterns from a function's parameter types. Use for "find the boundary values", "edge cases" or "/edge-case-finder".
 metadata:
   version: "1.0.0"
 ---
 
 # edge-case-finder
 
-## 概要
-関数シグネチャの型ヒントから、型ごとの典型的な境界値・異常値（空、ゼロ、負数、最大値、None、NaN、Unicode など）を機械的に列挙し、Claude が関数の仕様・ドメイン（例: 年齢は 0〜150、在庫は非負）から固有の境界を追加する。
+## Overview
+Mechanically lists typical boundary and invalid values for each type (empty, zero, negative, maximum, None, NaN, Unicode, etc.) from the type hints in a function signature. Claude adds boundaries specific to the function's spec and domain (e.g. age is 0 to 150, stock is non-negative).
 
-## 使うタイミング
-- テスト設計の前段、`test-gen` と組み合わせた網羅性の向上
-- `/edge-case-finder <ファイル> [関数名]`
+## When to use
+- Before designing tests, and together with `test-gen` for better coverage
+- `/edge-case-finder <file> [function name]`
 
-## 手順
-1. 下記スクリプトを `scripts/edge_case_finder.py` として実行し、型由来のケースを得る。
-2. Claude が実装を読み、以下のドメイン固有ケースを追加する。
-   - 分岐条件の境界（`if x > 10` なら 10, 11）
-   - 外部依存の失敗（タイムアウト、空レスポンス、重複キー）
-   - 状態依存（未初期化、二重実行、並行実行）
-3. 各ケースに「期待する振る舞い」を付ける。仕様が不明なものは「要確認」とし、推測で決めない。
-4. 必要なら `pytest.mark.parametrize` 形式で出力する（`--pytest`）。
+## Steps
+1. Run the script below as `scripts/edge_case_finder.py` to get the cases that follow from the types.
+2. Claude reads the implementation and adds these domain-specific cases.
+   - Boundaries of branch conditions (for `if x > 10`: 10 and 11)
+   - Failures of external dependencies (timeouts, empty responses, duplicate keys)
+   - State-dependent cases (uninitialized, run twice, run concurrently)
+3. Give each case its "expected behavior". Mark anything the spec doesn't settle as "to confirm"; don't decide it by guessing.
+4. If needed, print them in `pytest.mark.parametrize` format (`--pytest`).
 
-## 設計（OOP）
+## Design (OOP)
 ```mermaid
 classDiagram
     class EdgeCaseProvider {<<abstract>> +supports(type) bool +cases() list~EdgeCase~}
@@ -36,13 +36,13 @@ classDiagram
     EdgeCaseFinder --> ProviderRegistry
     EdgeCaseFinder --> ParamSpec
 ```
-- **Registry + Strategy**: 型名に対応する Provider を登録制で解決する。独自型（`Money` など）は Provider を追加登録するだけで対応可能。
-- `Optional[...]` / `X | None` は `None` ケースを付加した上で内側の型に委譲（**Decorator 的な合成**）。
+- **Registry + Strategy**: the provider for a type name is looked up in a registry. Custom types (such as `Money`) only need another registered provider.
+- `Optional[...]` / `X | None` adds a `None` case and delegates to the inner type (**Decorator-style composition**).
 
-## 実装（補助スクリプト: scripts/edge_case_finder.py）
+## Implementation (helper script: scripts/edge_case_finder.py)
 ```python
 #!/usr/bin/env python3
-"""edge-case-finder 補助スクリプト: 型ヒントから境界値・異常値を列挙する。"""
+"""edge-case-finder helper script: lists boundary and invalid values from type hints."""
 
 from __future__ import annotations
 
@@ -59,8 +59,8 @@ __version__ = "1.0.0"
 @dataclass(frozen=True)
 class EdgeCase:
     label: str
-    value: str  # Python 式として埋め込める文字列
-    category: str  # 境界値 / 異常値 / 特殊値
+    value: str  # String that can be embedded as a Python expression
+    category: str  # boundary / invalid / special
 
 
 @dataclass(frozen=True)
@@ -97,12 +97,12 @@ class IntProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("ゼロ", "0", "境界値"),
-            EdgeCase("1", "1", "境界値"),
-            EdgeCase("負数", "-1", "境界値"),
-            EdgeCase("32bit 上限", "2**31 - 1", "境界値"),
-            EdgeCase("32bit 上限超過", "2**31", "境界値"),
-            EdgeCase("64bit 下限", "-(2**63)", "境界値"),
+            EdgeCase("zero", "0", "boundary"),
+            EdgeCase("1", "1", "boundary"),
+            EdgeCase("negative", "-1", "boundary"),
+            EdgeCase("32-bit maximum", "2**31 - 1", "boundary"),
+            EdgeCase("above the 32-bit maximum", "2**31", "boundary"),
+            EdgeCase("64-bit minimum", "-(2**63)", "boundary"),
         ]
 
 
@@ -111,12 +111,12 @@ class FloatProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("ゼロ", "0.0", "境界値"),
-            EdgeCase("負のゼロ", "-0.0", "特殊値"),
-            EdgeCase("NaN", "float('nan')", "特殊値"),
-            EdgeCase("無限大", "float('inf')", "特殊値"),
-            EdgeCase("丸め誤差", "0.1 + 0.2", "特殊値"),
-            EdgeCase("極小値", "5e-324", "境界値"),
+            EdgeCase("zero", "0.0", "boundary"),
+            EdgeCase("negative zero", "-0.0", "special"),
+            EdgeCase("NaN", "float('nan')", "special"),
+            EdgeCase("infinity", "float('inf')", "special"),
+            EdgeCase("rounding error", "0.1 + 0.2", "special"),
+            EdgeCase("smallest value", "5e-324", "boundary"),
         ]
 
 
@@ -125,13 +125,13 @@ class StrProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("空文字", "''", "境界値"),
-            EdgeCase("空白のみ", "'   '", "異常値"),
-            EdgeCase("マルチバイト", "'日本語'", "特殊値"),
-            EdgeCase("絵文字(サロゲート)", "'👨‍👩‍👧'", "特殊値"),
-            EdgeCase("超長文字列", "'a' * 10_000", "境界値"),
-            EdgeCase("制御文字", "'a\\x00b'", "異常値"),
-            EdgeCase("インジェクション文字列", '"\' OR 1=1 --"', "異常値"),
+            EdgeCase("empty string", "''", "boundary"),
+            EdgeCase("whitespace only", "'   '", "invalid"),
+            EdgeCase("multibyte", "'日本語'", "special"),
+            EdgeCase("emoji (surrogates)", "'👨‍👩‍👧'", "special"),
+            EdgeCase("very long string", "'a' * 10_000", "boundary"),
+            EdgeCase("control character", "'a\\x00b'", "invalid"),
+            EdgeCase("injection string", '"\' OR 1=1 --"', "invalid"),
         ]
 
 
@@ -139,7 +139,7 @@ class BoolProvider(EdgeCaseProvider):
     type_names = frozenset({"bool"})
 
     def cases(self) -> list[EdgeCase]:
-        return [EdgeCase("True", "True", "境界値"), EdgeCase("False", "False", "境界値")]
+        return [EdgeCase("True", "True", "boundary"), EdgeCase("False", "False", "boundary")]
 
 
 class CollectionProvider(EdgeCaseProvider):
@@ -147,10 +147,10 @@ class CollectionProvider(EdgeCaseProvider):
 
     def cases(self) -> list[EdgeCase]:
         return [
-            EdgeCase("空", "[]", "境界値"),
-            EdgeCase("要素 1 件", "[x]", "境界値"),
-            EdgeCase("重複要素", "[x, x]", "特殊値"),
-            EdgeCase("大量要素", "[x] * 100_000", "境界値"),
+            EdgeCase("empty", "[]", "boundary"),
+            EdgeCase("one element", "[x]", "boundary"),
+            EdgeCase("duplicate elements", "[x, x]", "special"),
+            EdgeCase("many elements", "[x] * 100_000", "boundary"),
         ]
 
 
@@ -185,9 +185,9 @@ class EdgeCaseFinder:
 
     def for_param(self, param: ParamSpec) -> list[EdgeCase]:
         provider = self.registry.resolve(param.base_type)
-        cases = provider.cases() if provider else [EdgeCase("型不明: 要手動検討", "...", "異常値")]
+        cases = provider.cases() if provider else [EdgeCase("unknown type: consider manually", "...", "invalid")]
         if param.optional:
-            cases = [EdgeCase("None", "None", "特殊値"), *cases]
+            cases = [EdgeCase("None", "None", "special"), *cases]
         return cases
 
     def for_function(
@@ -205,7 +205,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("function", nargs="?")
-    parser.add_argument("--pytest", action="store_true", help="parametrize 形式で出力")
+    parser.add_argument("--pytest", action="store_true", help="print in parametrize format")
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args()
     tree = ast.parse(args.source.read_text(encoding="utf-8"))
@@ -221,7 +221,7 @@ def main() -> int:
                 rows = ",\n    ".join(f"pytest.param({c.value}, id={c.label!r})" for c in cases)
                 print(f'@pytest.mark.parametrize("{param}", [\n    {rows},\n])')
             else:
-                print(f"\n### 引数 `{param}`\n| 分類 | ケース | 値 |\n|---|---|---|")
+                print(f"\n### Parameter `{param}`\n| Category | Case | Value |\n|---|---|---|")
                 print("\n".join(f"| {c.category} | {c.label} | `{c.value}` |" for c in cases))
     return 0
 
@@ -230,23 +230,23 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-## 出力フォーマット
+## Output format
 ```markdown
-## <関数名>
-| 引数 | 分類 | ケース | 値 | 期待する振る舞い |
-### ドメイン固有ケース（Claude 追加分）
-| ケース | 根拠（該当コード行） | 期待する振る舞い |
+## <function name>
+| Parameter | Category | Case | Value | Expected behavior |
+### Domain-specific cases (added by Claude)
+| Case | Basis (code line) | Expected behavior |
 ```
 
-## 制約・注意
-- 型ヒントがない引数は「型不明」となる。Claude が実装から型を推定して補う。
-- 列挙はあくまで候補。全組み合わせのテストは非現実的なため、リスクの高いものを優先する。
+## Constraints and notes
+- Parameters without type hints are reported as "unknown type". Claude infers the type from the implementation.
+- The list is only a set of candidates. Testing every combination is unrealistic, so prioritize the high-risk ones.
 
-## バージョン管理（SemVer）
-- MAJOR: 出力フォーマットの非互換変更
-- MINOR: Provider（型対応）の追加
-- PATCH: ケース値の誤り修正
+## Versioning (SemVer)
+- MAJOR: incompatible changes to the output format
+- MINOR: new providers (type support)
+- PATCH: fixes to case values
 
-| Version | Date | 内容 |
+| Version | Date | Changes |
 |---|---|---|
-| 1.0.0 | 2026-10-13 | 初版（記事の概要から推測して実装） |
+| 1.0.0 | 2026-10-13 | Initial release (implemented by inference from the summary of an article) |

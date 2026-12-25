@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""security-check 補助スクリプト: OWASP Top 10 観点の危険パターンを検出する。"""
+"""security-check helper script: detects dangerous patterns from the OWASP Top 10 perspective."""
 
 from __future__ import annotations
 
@@ -65,70 +65,70 @@ DEFAULT_RULES: list[Rule] = [
         "A03 Injection",
         "High",
         r"""(execute|query|raw)\s*\(\s*(f["']|["'][^"']*["']\s*(\+|%)|`[^`]*\$\{)""",
-        "SQL を文字列連結/補間で組み立てている。プレースホルダを使用",
+        "SQL is built by string concatenation / interpolation. Use placeholders",
     ),
     PatternRule(
         "SC002",
         "A03 Injection",
         "High",
         r"\b(eval|exec)\s*\(",
-        "eval/exec の使用。外部入力が届く場合は任意コード実行",
+        "Use of eval/exec. Arbitrary code execution if external input reaches it",
     ),
     PatternRule(
         "SC003",
         "A03 Injection",
         "High",
         r"shell\s*=\s*True|child_process\.exec\(",
-        "シェル経由のコマンド実行。引数リスト形式に変更",
+        "Command run through a shell. Switch to an argument list",
     ),
     PatternRule(
         "SC004",
         "A02 Cryptographic Failures",
         "Medium",
         r"\b(md5|sha1)\s*\(|createHash\(['\"](md5|sha1)",
-        "弱いハッシュ。パスワードには bcrypt/argon2、改ざん検知には SHA-256 以上",
+        "Weak hash. Use bcrypt/argon2 for passwords, and SHA-256 or stronger for tamper detection",
     ),
     PatternRule(
         "SC005",
         "A07 Identification and Authentication Failures",
         "High",
         r"""(password|secret|api_?key|token)\s*[:=]\s*["'][^"']{6,}["']""",
-        "認証情報のハードコード",
+        "Hard-coded credentials",
     ),
     PatternRule(
         "SC006",
         "A07 Identification and Authentication Failures",
         "Medium",
         r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true",
-        "TLS 証明書検証の無効化",
+        "TLS certificate verification is disabled",
     ),
     PatternRule(
         "SC007",
         "A08 Software and Data Integrity Failures",
         "High",
         r"pickle\.loads?\(|yaml\.load\((?!.*SafeLoader)|unserialize\(",
-        "信頼できないデータのデシリアライズ",
+        "Deserialization of untrusted data",
     ),
     PatternRule(
         "SC008",
         "A05 Security Misconfiguration",
         "Medium",
         r"DEBUG\s*=\s*True|debug\s*=\s*True|Access-Control-Allow-Origin['\"]?\s*[,:]\s*['\"]\*",
-        "デバッグ有効化またはワイルドカード CORS",
+        "Debugging enabled, or wildcard CORS",
     ),
     PatternRule(
         "SC009",
         "A03 Injection (XSS)",
         "Medium",
         r"innerHTML\s*=|dangerouslySetInnerHTML|\|\s*safe\b",
-        "エスケープ回避による XSS の可能性",
+        "Possible XSS through bypassed escaping",
     ),
     PatternRule(
         "SC010",
         "A10 SSRF",
         "Medium",
         r"(requests\.(get|post)|fetch|axios\.(get|post))\(\s*(request|req)\.",
-        "リクエスト由来の URL へサーバーからアクセスしている可能性",
+        "The server may be accessing a URL taken from the request",
     ),
 ]
 
@@ -171,8 +171,8 @@ class OwaspReporter:
 
     def render(self, findings: list[Finding]) -> str:
         if not findings:
-            return "パターン検出による所見はありません（設計上のリスクは別途確認が必要）。"
-        rows = ["| 重大度 | OWASP | 場所 | ルール | 内容 |", "|---|---|---|---|---|"]
+            return "No findings from pattern detection (design-level risks need a separate check)."
+        rows = ["| Severity | OWASP | Location | Rule | Details |", "|---|---|---|---|---|"]
         for f in sorted(findings, key=lambda f: (self._ORDER[f.severity], str(f.path), f.line)):
             rows.append(
                 f"| {f.severity} | {f.owasp} | {f.path}:{f.line} | {f.rule_id} | {f.message} |"

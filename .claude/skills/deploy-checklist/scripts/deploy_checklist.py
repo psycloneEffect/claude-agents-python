@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""deploy-checklist 補助スクリプト: リポジトリ構成と過去障害からデプロイ前チェックリストを生成する。"""
+"""deploy-checklist helper script: builds a pre-deployment checklist from the repository layout and past incidents."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class Phase(IntEnum):
 
     @property
     def label(self) -> str:
-        return {1: "デプロイ前", 2: "デプロイ中", 3: "デプロイ後"}[self.value]
+        return {1: "Before deployment", 2: "During deployment", 3: "After deployment"}[self.value]
 
 
 @dataclass(frozen=True)
@@ -79,68 +79,68 @@ class ItemProvider(ABC):
 
 
 class BaselineProvider(ItemProvider):
-    name = "共通"
+    name = "Common"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         return (
             self._items(
                 Phase.BEFORE,
-                "CI（テスト・Lint・ビルド）が対象コミットで成功している",
-                "リリース対象の差分とチケットが一致している（意図しない変更が混入していない）",
-                "ロールバック手順と判断基準（誰が・何を見て判断するか）が決まっている",
-                "デプロイ時間帯と関係者への周知が済んでいる",
+                "CI (tests, lint, build) has passed on the target commit",
+                "The diff being released matches the tickets (no unintended changes included)",
+                "The rollback procedure and decision criteria (who decides, based on what) are settled",
+                "The deployment window is set and the people involved have been informed",
             )
-            + self._items(Phase.DURING, "エラーレート・レイテンシのダッシュボードを監視している")
+            + self._items(Phase.DURING, "Watching the error rate and latency dashboards")
             + self._items(
                 Phase.AFTER,
-                "主要導線のスモークテストを実施した",
-                "エラーログに新規の例外が出ていない（目安: デプロイ後 15〜30 分）",
+                "Ran smoke tests on the main user flows",
+                "No new exceptions in the error logs (guideline: 15 to 30 minutes after deployment)",
             )
         )
 
 
 class MigrationProvider(ItemProvider):
-    name = "DB マイグレーション"
+    name = "DB migrations"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         if not facts.has_migrations:
             return []
         return self._items(
             Phase.BEFORE,
-            "マイグレーションが旧バージョンのアプリと互換（expand → contract の順序）",
-            "大規模テーブルへの変更はロック方式と所要時間を本番相当データで確認済み",
-            "ダウンマイグレーション、またはロールフォワード方針が決まっている",
-            "本番 DB のバックアップ / スナップショット取得を確認した",
+            "The migration is compatible with the old version of the app (expand → contract order)",
+            "For changes to large tables, locking behavior and duration were checked on production-like data",
+            "A down migration or a roll-forward plan is settled",
+            "Confirmed that a backup / snapshot of the production DB was taken",
         )
 
 
 class ContainerProvider(ItemProvider):
-    name = "コンテナ"
+    name = "Containers"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         if not facts.has_container:
             return []
         return self._items(
             Phase.BEFORE,
-            "デプロイするイメージのタグ / ダイジェストが CI 成果物と一致している",
-            "リソース上限（CPU/メモリ）とヘルスチェック設定を確認した",
-        ) + self._items(Phase.DURING, "ローリング更新中に新旧 Pod/コンテナが混在しても問題ない")
+            "The tag / digest of the image to deploy matches the CI artifact",
+            "Checked resource limits (CPU / memory) and health check settings",
+        ) + self._items(Phase.DURING, "Old and new pods / containers can coexist during the rolling update")
 
 
 class EnvProvider(ItemProvider):
-    name = "環境変数"
+    name = "Environment variables"
 
     def provide(self, facts: RepoFacts) -> list[ChecklistItem]:
         if not facts.has_env_example:
             return []
         return self._items(
             Phase.BEFORE,
-            "`.env.example` の新規キーが本番の設定（Secret 等）に登録済み（env-check で確認）",
+            "New keys in `.env.example` are registered in the production settings (secrets, etc.) (check with env-check)",
         )
 
 
 class IncidentHistoryProvider(ItemProvider):
-    name = "過去の障害事例"
+    name = "Past incidents"
     _LINE = re.compile(r"^\s*[-*]\s*\[(?P<tag>[\w-]+)\]\s*(?P<text>.+)$")
 
     def __init__(self, path: Path) -> None:
@@ -172,17 +172,17 @@ class ChecklistComposer:
                 if item.text not in seen:
                     seen.add(item.text)
                     out.append(item)
-        return sorted(out, key=lambda i: i.phase)  # 安定ソートで Provider 順を維持
+        return sorted(out, key=lambda i: i.phase)  # The stable sort keeps the provider order
 
 
 class MarkdownChecklistRenderer:
     def render(self, items: list[ChecklistItem]) -> str:
-        lines = ["# デプロイ前チェックリスト"]
+        lines = ["# Pre-deployment checklist"]
         for phase in Phase:
             group = [i for i in items if i.phase is phase]
             if group:
                 lines += ["", f"## {phase.label}"] + [
-                    f"- [ ] {i.text} _（{i.source}）_" for i in group
+                    f"- [ ] {i.text} _({i.source})_" for i in group
                 ]
         return "\n".join(lines)
 

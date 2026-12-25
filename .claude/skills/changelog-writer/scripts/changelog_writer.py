@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""changelog-writer 補助スクリプト: Conventional Commits から CHANGELOG 草案と次バージョンを生成する。"""
+"""changelog-writer helper script: drafts a CHANGELOG and suggests the next version from Conventional Commits."""
 
 from __future__ import annotations
 
@@ -39,12 +39,12 @@ class SemVer:
     def parse(cls, text: str) -> SemVer:
         m = cls._RE.match(text.strip())
         if not m:
-            raise ValueError(f"SemVer ではありません: {text}")
+            raise ValueError(f"Not SemVer: {text}")
         return cls(int(m["major"]), int(m["minor"]), int(m["patch"]), m["prefix"])
 
     def bump(self, kind: Bump) -> SemVer:
         if kind is Bump.MAJOR and self.major == 0:
-            kind = Bump.MINOR  # 0.x 系では破壊的変更を MINOR で表現する慣習
+            kind = Bump.MINOR  # By convention, 0.x versions express breaking changes as MINOR
         if kind is Bump.MAJOR:
             return SemVer(self.major + 1, 0, 0, self.prefix)
         if kind is Bump.MINOR:
@@ -148,7 +148,7 @@ class ChangelogRenderer:
         groups: dict[str, list[str]] = {}
         for c in commits:
             if c.type in {"chore", "ci", "test", "style", "build"} and not c.breaking:
-                continue  # 利用者に無関係な種別
+                continue  # Types that don't concern users
             section = (
                 "Breaking Changes" if c.breaking else self.SECTIONS.get(c.type, "Unclassified")
             )
@@ -173,13 +173,13 @@ def main() -> int:
     try:
         current = SemVer.parse(start) if start else SemVer(0, 0, 0)
     except ValueError:
-        print(f"基準 {start} は SemVer 形式ではないため 0.0.0 として計算します", file=sys.stderr)
+        print(f"The base {start} is not SemVer, so 0.0.0 is used instead", file=sys.stderr)
         current = SemVer(0, 0, 0)
     commits = log.commits(start, args.end)
     bump = VersionPolicy().decide(commits)
     nxt = current.bump(bump)
     print(
-        f"<!-- 現在: {current} / 判定: {bump.name} / 次バージョン案: {nxt} / コミット {len(commits)} 件 -->"
+        f"<!-- Current: {current} / Bump: {bump.name} / Suggested next version: {nxt} / Commits: {len(commits)} -->"
     )
     print(ChangelogRenderer().render(nxt, commits, date.today()))
     return 0
