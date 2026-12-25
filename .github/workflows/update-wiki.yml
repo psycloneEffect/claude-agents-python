@@ -1,0 +1,105 @@
+name: Update GitHub Wiki with Gemini
+
+on:
+  # Run manually from the Actions tab (you can pass a custom topic/prompt)
+  workflow_dispatch:
+    inputs:
+      page_name:
+        description: "Wiki page filename (without .md)"
+        required: true
+        default: "Home"
+      prompt:
+        description: "Instructions for Gemini"
+        required: true
+        default: "Summarize the latest project structure and update the overview."
+  # Optional: trigger automatically on pushes to main
+  push:
+    branches:
+      - main
+    paths:
+      - "README.md"
+      - "docs/**"
+
+permissions:
+  contents: write # Required to push to the Wiki repository
+
+jobs:
+  update-wiki:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+        with:
+          path: main-repo
+
+      - name: Checkout Wiki repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}.wiki
+          token: ${{ secrets.GITHUB_TOKEN }}
+          path: wiki-repo
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Gemini SDK
+        run: pip install google-genai
+
+      - name: Generate Wiki content via Gemini API
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PAGE_NAME: ${{ github.event.inputs.page_name || 'Home' }}
+          USER_PROMPT: ${{ github.event.inputs.prompt || 'Update this Wiki page based on the current README.md.' }}
+        run: |
+          python - <<'EOF'
+          import os
+          from pathlib import Path
+          from google import genai
+
+          client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+          readme_path = Path("main-repo/README.md")
+          readme_content = readme_path.read_text(encoding="utf-8") if readme_path.exists() else ""
+
+          wiki_file = Path(f"wiki-repo/{os.environ['PAGE_NAME']}.md")
+          existing_wiki = wiki_file.read_text(encoding="utf-8") if wiki_file.exists() else ""
+
+          prompt = f"""
+          You are maintaining a GitHub Wiki page in Markdown.
+          Task: {os.environ['USER_PROMPT']}
+
+          Current Wiki page content:
+          {existing_wiki}
+
+          Repository README.md for context:
+          {readme_content}
+
+          Return ONLY the complete updated Markdown content for the Wiki page.
+          """
+
+          response = client.models.generate_content(
+              model="gemini-2.5-flash",
+              contents=prompt,
+          )
+
+          wiki_file.write_text(response.text.strip() + "\n", encoding="utf-8")
+          print(f"Updated {wiki_file}")
+          EOF
+
+      - name: Commit and push Wiki changes
+        working-directory: wiki-repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet && git diff --staged --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git add .
+          git commit -m "docs: update Wiki via Gemini API"
+          git push
