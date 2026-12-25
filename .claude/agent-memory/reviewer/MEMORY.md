@@ -1,2 +1,0 @@
-- [exe build (flet + PyInstaller)](project_exe_build_flet_pyinstaller.md) — flet client not bundled, required options, how editable installs behave
-- [Docker CI policy and recurring findings](project_docker_ci_conventions.md) — no Docker Desktop, rebuilding with compose run, cache permissions, etc.

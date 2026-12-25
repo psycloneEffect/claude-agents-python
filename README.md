@@ -50,8 +50,6 @@ cp -r /path/to/claude-agents-python/.claude/skills/. .claude/skills/
 
 An easy way to work is to start with A, and copy to B once a project needs its own adjustments.
 
-Don't copy `.claude/agent-memory/`. It holds notes the agents took while working on another project.
-
 ### 2. Add CLAUDE.md
 
 Put it at the project root. **This file is loaded into every subagent (except the built-in Explore and Plan), so keep shared conventions here.** If you already have a `CLAUDE.md`, copy over only the sections you need.
@@ -226,7 +224,6 @@ claude-agents-python/
 ├── CLAUDE.md.template     Template for project conventions
 └── .claude/
     ├── settings.json      Permission settings (Windows .venv paths; not needed for installation)
-    ├── agent-memory/      Notes from another project (don't copy)
     ├── agents/
     │   ├── librarian.md       Library selection and API research (writes no code)
     │   ├── implementer.md     Implementation (doesn't touch tests/)

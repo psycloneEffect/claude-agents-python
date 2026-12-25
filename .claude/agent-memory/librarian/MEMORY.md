@@ -1,4 +1,0 @@
-- [Dependency survey 2026-10](project_dependency_survey_2026-10.md) — audio/STT/Claude/Ollama versions, wheels, CI constraint, extras decision
-- [GUI survey 2026-10](project_gui_framework_survey_2026-10.md) — Flet vs NiceGUI; Flet 1.0.3 recommended, API names, threading pitfalls
-- [Tooling survey 2026-10](project_tooling_survey_2026-10.md) — pytest-cov/pre-commit/mypy/pydantic-settings versions, 3rd-party typing, settings design
-- [Local LLM survey 2026-10](project_local_llm_survey_2026-10.md) — Gemma 4 / Qwen3.5 / Nemotron JP / Swallow for Ollama minutes; Nejumi, pitfalls
